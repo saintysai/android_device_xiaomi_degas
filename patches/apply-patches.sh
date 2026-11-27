@@ -5,7 +5,7 @@ MODE="${1:---apply}"
 TOP="${2:-$PWD}"
 
 usage() {
-    echo "Usage: $0 [--apply|--status|--revert] [/path/to/rom-root]" >&2
+    echo "Usage: $0 [--apply|--status|--revert] [/path/to/pixelos-root]" >&2
     exit 1
 }
 
@@ -19,9 +19,6 @@ TOP="$(realpath "$TOP")"
 PATCH_ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 PATCHES=(
-    "required|hardware/mediatek|hardware_mediatek/0001-drop-duplicate-mediatek-audio-service.patch"
-    "required|hardware/mediatek|hardware_mediatek/0002-usb-gadget-do-not-link-nonexistent-mass_storage-on-mtp.patch"
-    "optional|device/mediatek/sepolicy_vndr|device_mediatek_sepolicy_vndr/0001-drop-duplicate-typec-genfscon-for-A17.patch"
     "required|external/wpa_supplicant_8|external_wpa_supplicant_8/0001-nl80211-do-not-advertise-WPA_VERSION_3-for-SAE-on-MTK-gen4m.patch"
     "required|frameworks/opt/telephony|frameworks_opt_telephony/0001-UiccPort-set-isEs10-for-ISD-R-logical-channel-APDUs.patch"
     "required|frameworks/native|frameworks_native/0001-Scheduler-do-not-resync-hw-vsync-on-a-powered-off-display.patch"
@@ -29,8 +26,6 @@ PATCHES=(
     "required|frameworks/base|frameworks_base/0003-udfps-hold-refresh-rate-while-overlay-shown.patch"
     "optional|frameworks/base|frameworks_base/0002-BatteryStats-ignore-implausible-charge-time-from-health-HAL.patch"
     "required|packages/apps/Settings|packages_apps_Settings/0001-settings-subscription-network-selection.patch"
-    "optional|packages/apps/Settings|packages_apps_Settings/0002-FingerprintEnrollEnrolling-keep-skip-button-off-low-udfps.patch"
-    "optional|packages/apps/Launcher3|packages_apps_Launcher3/0001-Launcher3-do-not-blur-the-wallpaper-during-a-drag.patch"
 )
 
 rc=0
