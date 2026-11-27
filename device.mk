@@ -404,7 +404,8 @@ PRODUCT_PACKAGES += \
     android.hardware.wifi-service \
     hostapd \
     libwifi-hal-wrapper \
-    wpa_supplicant
+    wpa_supplicant \
+    wpa_supplicant.conf
 
 PRODUCT_PACKAGES += \
     android.hardware.wifi.prebuilt.xml \
@@ -419,6 +420,10 @@ $(call inherit-product-if-exists, vendor/xiaomi/miuicamera/miuicamera.mk)
 $(call inherit-product-if-exists, vendor/xiaomi/degas-dolby/spatial/spatial.mk)
 
 $(call inherit-product-if-exists, vendor/xiaomi/degas-dolby/fx/fx.mk)
+PRODUCT_PACKAGES += DolbyAtmos
+
+# ViPER4AndroidFX-RE
+$(call inherit-product-if-exists, packages/apps/ViPER4AndroidFX/config.mk)
 
 DEGAS_DOLBY_VISION := false
 DEGAS_DOLBY_VISION_ABI_REVIEWED := false

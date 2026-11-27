@@ -1,0 +1,51 @@
+diff --git a/merge-apns-conf.yaml b/merge-apns-conf.yaml
+index 5400b47..97505de 100644
+--- a/merge-apns-conf.yaml
++++ b/merge-apns-conf.yaml
+@@ -1,4 +1,28 @@
+ excludes:
++- match:
++    carrier: TSEL-WAP
++    mcc: '510'
++    mnc: '10'
++    apn: telkomsel
++    type: default,supl
++- match:
++    carrier: Indosat GPRS
++    mcc: '510'
++    mnc: '01'
++    apn: indosatgprs
++    type: default,supl
++- match:
++    carrier: Indosat GPRS
++    mcc: '510'
++    mnc: '21'
++    apn: indosatgprs
++    type: default,supl
++- match:
++    carrier: AXISwap
++    mcc: '510'
++    mnc: '08'
++    apn: AXIS
++    type: default,supl
+ - match:
+     carrier: 沃3G手机上网 (China Unicom)
+     mcc: '460'
+@@ -293,3 +317,17 @@ overrides:
+     mvno_match_data: null
+   set:
+     roaming_protocol: IPV4V6
++- match:
++    carrier: internet
++    carrier_id: '787'
++    mcc: '510'
++    mnc: '10'
++    apn: internet
++    type: default,supl
++    mvno_type: null
++    mvno_match_data: null
++  set:
++    carrier: Telkomsel Internet
++    protocol: IPV4V6
++    roaming_protocol: IP
++    type: default,supl,ia
