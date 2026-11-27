@@ -19,6 +19,7 @@ TOP="$(realpath "$TOP")"
 PATCH_ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 PATCHES=(
+    "required|hardware/mediatek|hardware_mediatek/0001-bluetooth-audio-disable-vendor-variant.patch"
     "required|external/wpa_supplicant_8|external_wpa_supplicant_8/0001-nl80211-do-not-advertise-WPA_VERSION_3-for-SAE-on-MTK-gen4m.patch"
     "required|frameworks/opt/telephony|frameworks_opt_telephony/0001-UiccPort-set-isEs10-for-ISD-R-logical-channel-APDUs.patch"
     "required|frameworks/native|frameworks_native/0001-Scheduler-do-not-resync-hw-vsync-on-a-powered-off-display.patch"
