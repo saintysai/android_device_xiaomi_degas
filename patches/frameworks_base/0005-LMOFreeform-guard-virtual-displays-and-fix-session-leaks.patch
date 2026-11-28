@@ -1,0 +1,239 @@
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopDisplayEventHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopDisplayEventHandler.kt
+index 439310a55..12aeee9df 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopDisplayEventHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/DesktopDisplayEventHandler.kt
+@@ -90,6 +90,7 @@ class DesktopDisplayEventHandler(
+     // Mapping of display uniqueIds to displayId. Used to match a disconnected
+     // displayId to its uniqueId since we will not be able to fetch it after disconnect.
+     private val uniqueIdByDisplayId = mutableMapOf<Int, String>()
++    private val ignoredFreeformDisplayIds = mutableSetOf<Int>()
+ 
+     private val oldDpiLayoutByDisplayId = mutableMapOf<Int, DisplayLayout>()
+     private val boundsChangedByDisplayId = mutableSetOf<Int>()
+@@ -267,6 +268,11 @@ class DesktopDisplayEventHandler(
+             Trace.TRACE_TAG_WINDOW_MANAGER,
+             "DesktopDisplayEventHandler#onDisplayAdded: $displayId",
+         ) {
++            val addedUniqueId = displayController.getDisplay(displayId)?.uniqueId
++            if (addedUniqueId != null && addedUniqueId.startsWith("lmo-freeform:")) {
++                ignoredFreeformDisplayIds.add(displayId)
++                return@traceSection
++            }
+             rootTaskDisplayAreaOrganizer.registerListener(displayId, onDisplayAreaChangeListener)
+             if (displayId != DEFAULT_DISPLAY) {
+                 desktopDisplayModeController.updateExternalDisplayWindowingMode(displayId)
+@@ -276,7 +282,7 @@ class DesktopDisplayEventHandler(
+             // `displayId`.
+             desktopDisplayModeController.updateDefaultDisplayWindowingMode()
+             if (DesktopExperienceFlags.ENABLE_DISPLAY_RECONNECT_INTERACTION.isTrue) {
+-                displayController.getDisplay(displayId)?.uniqueId?.let { uniqueId ->
++                addedUniqueId?.let { uniqueId ->
+                     uniqueIdByDisplayId[displayId] = uniqueId
+                 }
+             }
+@@ -287,17 +293,21 @@ class DesktopDisplayEventHandler(
+             Trace.TRACE_TAG_WINDOW_MANAGER,
+             "DesktopDisplayEventHandler#onDisplayRemoved: $displayId",
+         ) {
++            if (ignoredFreeformDisplayIds.remove(displayId)) {
++                uniqueIdByDisplayId.remove(displayId)
++                return@traceSection
++            }
++            uniqueIdByDisplayId.remove(displayId)
+             rootTaskDisplayAreaOrganizer.unregisterListener(displayId, onDisplayAreaChangeListener)
+             if (displayId != DEFAULT_DISPLAY) {
+                 desktopDisplayModeController.updateDefaultDisplayWindowingMode()
+             }
+-            val uniqueDisplayId = uniqueIdByDisplayId[displayId]
+-            uniqueIdByDisplayId.remove(displayId)
+         }
+ 
+     override fun requestPreserveDisplay(displayId: Int) {
+         logV("requestPreserveDisplay displayId=%d", displayId)
+         val uniqueId = uniqueIdByDisplayId[displayId] ?: return
++        if (uniqueId.startsWith("lmo-freeform:")) return
+         // TODO: b/365873835 - Preserve/restore bounds for other repositories.
+         desktopUserRepositories.current.preserveDisplay(displayId, uniqueId)
+     }
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/PipDisplayReconnectHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/PipDisplayReconnectHandler.kt
+index c37cf8312..cee779d48 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/PipDisplayReconnectHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/PipDisplayReconnectHandler.kt
+@@ -170,10 +170,12 @@ class PipDisplayReconnectHandler(
+     }
+ 
+     override fun onDisplayAdded(displayId: Int) {
++        val uniqueId = displayController.getDisplay(displayId)?.uniqueId
++        if (uniqueId != null && uniqueId.startsWith("lmo-freeform:")) return
+         rootTaskDisplayAreaOrganizer.registerListener(displayId, rootTaskDisplayAreaListener)
+-        displayController.getDisplay(displayId)?.uniqueId?.let { uniqueId ->
+-            logV("onDisplayAdded: displayId=%d, uniqueId=%s", displayId, uniqueId)
+-            uniqueIdByDisplayId[displayId] = uniqueId
++        uniqueId?.let {
++            logV("onDisplayAdded: displayId=%d, uniqueId=%s", displayId, it)
++            uniqueIdByDisplayId[displayId] = it
+         }
+     }
+ 
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/fullscreen/FullscreenReconnectHandler.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/fullscreen/FullscreenReconnectHandler.kt
+index 869dcb451..47c9e31d8 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/fullscreen/FullscreenReconnectHandler.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/fullscreen/FullscreenReconnectHandler.kt
+@@ -209,10 +209,12 @@ class FullscreenReconnectHandler(
+     }
+ 
+     override fun onDisplayAdded(displayId: Int) {
++        val uniqueId = displayController.getDisplay(displayId)?.uniqueId
++        if (uniqueId != null && uniqueId.startsWith("lmo-freeform:")) return
+         rootTaskDisplayAreaOrganizer.registerListener(displayId, rootTaskDisplayAreaListener)
+-        displayController.getDisplay(displayId)?.uniqueId?.let { uniqueId ->
+-            logV("onDisplayAdded: displayId=%d, uniqueId=%s", displayId, uniqueId)
+-            uniqueIdByDisplayId[displayId] = uniqueId
++        uniqueId?.let {
++            logV("onDisplayAdded: displayId=%d, uniqueId=%s", displayId, it)
++            uniqueIdByDisplayId[displayId] = it
+         }
+     }
+ 
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/FocusTransitionObserver.java b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/FocusTransitionObserver.java
+index e48623814..bebf894bc 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/transition/FocusTransitionObserver.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/transition/FocusTransitionObserver.java
+@@ -163,10 +163,6 @@ public class FocusTransitionObserver {
+      * Resets the focused display if the disconnected display was the one with focus.
+      */
+     public void onDisplayDisconnected(int displayId, int nextDisplayId) {
+-        if (!Flags.enableFocusResetOnDisplayRemoval()) {
+-            return;
+-        }
+-
+         mFocusedTaskOnDisplay.remove(displayId);
+         if (mFocusedDisplayId == displayId) {
+             Slog.d(TAG, "The focused display " + displayId
+diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
+index c55085d3e..588ec4252 100644
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -136,6 +136,7 @@ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_SCREEN_ON;
+ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_SLEEP_TOKEN;
+ import static com.android.internal.protolog.WmProtoLogGroups.WM_SHOW_TRANSACTIONS;
+ import static com.android.internal.util.LatencyTracker.ACTION_ROTATE_SCREEN;
++import static com.android.server.display.LMOFreeformDisplayAdapter.UNIQUE_ID_PREFIX;
+ import static com.android.server.policy.WindowManagerPolicy.FINISH_LAYOUT_REDO_ANIM;
+ import static com.android.server.policy.WindowManagerPolicy.FINISH_LAYOUT_REDO_LAYOUT;
+ import static com.android.server.policy.WindowManagerPolicy.FINISH_LAYOUT_REDO_WALLPAPER;
+@@ -582,6 +583,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+     // TODO(multi-display): remove some of the usages.
+     boolean isDefaultDisplay;
+ 
++    private boolean isFreeformDisplay;
++
+     /** Save allocating when calculating rects */
+     private final Rect mTmpRect = new Rect();
+     private final Region mTmpRegion = new Region();
+@@ -840,6 +843,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+     /** Last window to hold the screen locked. */
+     private WindowState mLastWakeLockHoldingWindow;
+ 
++    private boolean mHasSecureContent;
++
+     /**
+      * Whether display is allowed to ignore all activity size restrictions.
+      * @see #isDisplayIgnoreActivitySizeRestrictions
+@@ -1284,6 +1289,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+         mSystemGestureExclusionLimit = mWmService.mConstants.mSystemGestureExclusionLimitDp
+                 * mDisplayMetrics.densityDpi / DENSITY_DEFAULT;
+         isDefaultDisplay = mDisplayId == DEFAULT_DISPLAY;
++        isFreeformDisplay = mDisplayInfo.uniqueId != null && mDisplayInfo.uniqueId.startsWith(UNIQUE_ID_PREFIX);
+         mInsetsStateController = new InsetsStateController(this);
+         initializeDisplayBaseInfo();
+         mDisplayFrames = new DisplayFrames(mInsetsStateController.getRawInsetsState(),
+@@ -3732,8 +3738,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+             return false;
+         }
+ 
+-        // The default display should always show system decorations.
+-        if (isDefaultDisplay) {
++        if (isDefaultDisplay || isFreeformDisplay) {
+             return false;
+         }
+ 
+@@ -3846,6 +3851,14 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+     @Override
+     void removeImmediately() {
+         mDeferredRemoval = false;
++        if (mTransitionPrefSession != null) {
++            mTransitionPrefSession.close();
++            mTransitionPrefSession = null;
++        }
++        if (mHighFrameRateSession != null) {
++            mHighFrameRateSession.close();
++            mHighFrameRateSession = null;
++        }
+         try {
+             if (DesktopExperienceFlags.ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT.isTrue()
+                     && mWmService.mDisplayWindowSettings.shouldShowSystemDecorsLocked(this)) {
+@@ -3925,6 +3938,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+             return;
+         }
+         if (enable) {
++            if (mRemoved || isFreeformDisplay) {
++                return;
++            }
+             if (mTransitionPrefSession == null) {
+                 mTransitionPrefSession = mWmService.mSystemPerformanceHinter.createSession(
+                         SystemPerformanceHinter.HINT_SF, mDisplayId, "Transition");
+@@ -3937,6 +3953,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+ 
+     void enableHighFrameRate(boolean enable) {
+         if (enable) {
++            if (mRemoved || isFreeformDisplay) {
++                return;
++            }
+             if (mHighFrameRateSession == null) {
+                 mHighFrameRateSession = mWmService.mSystemPerformanceHinter.createSession(
+                         SystemPerformanceHinter.HINT_SF_FRAME_RATE, mDisplayId, "WindowAnimation");
+@@ -5590,6 +5609,11 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+         return imeLayeringTarget.mSession.mUid == uid && imeLayeringTarget.mSession.mPid == pid;
+     }
+ 
++    boolean hasSecureWindowOnScreen() {
++        final WindowState win = getWindow(w -> w.isOnScreen() && w.isSecureLocked());
++        return win != null;
++    }
++
+     // TODO: Super unexpected long method that should be broken down...
+     void applySurfaceChangesTransaction() {
+         final WindowSurfacePlacer surfacePlacer = mWmService.mWindowPlacerLocked;
+@@ -5725,6 +5749,12 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+         if (updateInputWindows) {
+             mInputMonitor.updateInputWindowsLw(false /*force*/);
+         }
++
++        final boolean hasSecureContent = hasSecureWindowOnScreen();
++        if (hasSecureContent != mHasSecureContent) {
++            mHasSecureContent = hasSecureContent;
++            mWmService.notifyDisplaySecureContentChange(mDisplayId, hasSecureContent);
++        }
+     }
+ 
+     /**
+@@ -6118,7 +6148,7 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+         if (DesktopExperienceFlags.ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT.isTrue()) {
+             return false;
+         }
+-        if (!mWmService.mForceDesktopModeOnExternalDisplays || isDefaultDisplay || isPrivate()) {
++        if (!mWmService.mForceDesktopModeOnExternalDisplays || isDefaultDisplay || isFreeformDisplay || isPrivate()) {
+             return false;
+         }
+         if (!isWindowingModeSupported(WINDOWING_MODE_FREEFORM)) {
+@@ -6134,6 +6164,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+     }
+ 
+     public boolean isEligibleForDesktopMode() {
++        if (isFreeformDisplay) {
++            return false;
++        }
+         if (!isSystemDecorationsSupported()) {
+             return false;
+         }

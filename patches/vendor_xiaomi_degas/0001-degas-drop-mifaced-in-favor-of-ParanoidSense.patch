@@ -1,0 +1,37 @@
+diff --git a/degas-vendor.mk b/degas-vendor.mk
+index 86256dd..6893921 100644
+--- a/degas-vendor.mk
++++ b/degas-vendor.mk
+@@ -984,8 +984,6 @@ PRODUCT_COPY_FILES += \
+     vendor/xiaomi/degas/proprietary/vendor/etc/init/init.thermal_core.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.thermal_core.rc \
+     vendor/xiaomi/degas/proprietary/vendor/etc/init/init.vtservice_aidl.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.vtservice_aidl.rc \
+     vendor/xiaomi/degas/proprietary/vendor/etc/init/init.wlan_drv.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.wlan_drv.rc \
+-    vendor/xiaomi/degas/proprietary/vendor/etc/init/miface.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/miface.rc \
+-    vendor/xiaomi/degas/proprietary/vendor/etc/init/miface_start_with_system_boot.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/miface_start_with_system_boot.rc \
+     vendor/xiaomi/degas/proprietary/vendor/etc/init/miteelog.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/miteelog.rc \
+     vendor/xiaomi/degas/proprietary/vendor/etc/init/mtk_agpsd_p.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/mtk_agpsd_p.rc \
+     vendor/xiaomi/degas/proprietary/vendor/etc/init/mtk_lbs_service.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/mtk_lbs_service.rc \
+@@ -1004,7 +1002,6 @@ PRODUCT_COPY_FILES += \
+     vendor/xiaomi/degas/proprietary/vendor/etc/mpe.conf:$(TARGET_COPY_OUT_VENDOR)/etc/mpe.conf \
+     vendor/xiaomi/degas/proprietary/vendor/etc/mtk_platform_codecs_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/mtk_platform_codecs_config.xml \
+     vendor/xiaomi/degas/proprietary/vendor/etc/nnapi_powerhal.json:$(TARGET_COPY_OUT_VENDOR)/etc/nnapi_powerhal.json \
+-    vendor/xiaomi/degas/proprietary/vendor/etc/permissions/android.hardware.biometrics.face.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.biometrics.face.xml \
+     vendor/xiaomi/degas/proprietary/vendor/etc/permissions/android.hardware.identity_credential.mitee.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.identity_credential.mitee.xml \
+     vendor/xiaomi/degas/proprietary/vendor/etc/permissions/camera_extensions.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/camera_extensions.xml \
+     vendor/xiaomi/degas/proprietary/vendor/etc/pq_flag.xml:$(TARGET_COPY_OUT_VENDOR)/etc/pq_flag.xml \
+@@ -2162,7 +2159,6 @@ PRODUCT_PACKAGES += \
+     libmicamera_aidl_utils \
+     libmicamera_hal_core \
+     libmicamjson \
+-    libmiface \
+     libmigpese@2.0 \
+     libmipc \
+     libmiphone_capture_bokeh_mono \
+@@ -3026,7 +3022,6 @@ PRODUCT_PACKAGES += \
+     android.hardware.neuralnetworks-shim-service-mtk \
+     android.hardware.secure_element@1.2-service-mediatek \
+     android.hardware.security.keymint@3.0-service.mitee \
+-    mifaced \
+     android.hardware.graphics.allocator-V2-service-mediatek.mt6897 \
+     camerahalserver \
+     mtkfusionrild \

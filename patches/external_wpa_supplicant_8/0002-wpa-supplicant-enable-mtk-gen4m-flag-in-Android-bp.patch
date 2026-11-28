@@ -1,0 +1,16 @@
+diff --git a/wpa_supplicant/Android.bp b/wpa_supplicant/Android.bp
+index 04bcf27..aeb42d6 100644
+--- a/wpa_supplicant/Android.bp
++++ b/wpa_supplicant/Android.bp
+@@ -749,7 +749,10 @@ cc_defaults {
+         "-DCONFIG_DRIVER_NL80211",
+         // Because the original Android.mk will call hostapd's Android.mk first and it
+         // will make the flag share with wpa_supplicant, keep the original logic in hostapd.
+-    ] + select(soong_config_variable("wpa_supplicant_8", "board_wlan_device"), {
++    ] + select(soong_config_variable("wpa_supplicant_8", "board_wlan_mtk_gen4m"), {
++        true: ["-DCONFIG_DRIVER_NL80211_MTK"],
++        default: [],
++    }) + select(soong_config_variable("wpa_supplicant_8", "board_wlan_device"), {
+         "bcmdhd": ["-DCONFIG_DRIVER_NL80211_BRCM"],
+         "synadhd": ["-DCONFIG_DRIVER_NL80211_SYNA"],
+         "qcwcn": ["-DCONFIG_DRIVER_NL80211_QCA"],

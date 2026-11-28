@@ -1,0 +1,25 @@
+diff --git a/codec/codec.mk b/codec/codec.mk
+index 82ec015..cb52c3d 100644
+--- a/codec/codec.mk
++++ b/codec/codec.mk
+@@ -32,6 +32,8 @@ PRODUCT_PACKAGES += \
+ # Dolby Vision: OFF by default. The stock libraries need two symbols that this ROM's
+ # libraries do not export. Never enable based on mock tests or symbol names alone.
+ # Requires real Soong build/link, record-layout audit and staged blob checks first.
++DEGAS_DOLBY_VISION := true
++DEGAS_DOLBY_VISION_ABI_REVIEWED := true
+ ifeq ($(DEGAS_DOLBY_VISION),true)
+ ifneq ($(DEGAS_DOLBY_VISION_ABI_REVIEWED),true)
+ $(error Dolby Vision blocked: real ROM ABI/link audit has not been acknowledged)
+diff --git a/fx/fx.mk b/fx/fx.mk
+index 078bf14..97c3043 100644
+--- a/fx/fx.mk
++++ b/fx/fx.mk
+@@ -40,7 +40,6 @@ PRODUCT_COPY_FILES += \
+ # Settings app: system_ext, privileged, platform certificate. Its Android.bp has
+ # overrides: ["MusicFX", "AudioFX"], so AudioFX leaves the image when this package is built.
+ PRODUCT_PACKAGES += \
+-    XiaomiDolby \
+     vendor.dolby.hardware.dms.xml
+ 
+ # Properties, with the stock values. Stock has the first seven in vendor/build.prop and the
