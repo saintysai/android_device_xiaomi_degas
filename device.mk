@@ -281,10 +281,14 @@ ENABLE_VENDOR_RIL_SERVICE := true
 
 $(call inherit-product, hardware/lineage/compat/frameworks/compat.mk)
 PRODUCT_PACKAGES += \
-    mediatek-common
+    mediatek-common \
+    mediatek-telecom-common \
+    mediatek-telephony-common
 
 PRODUCT_BOOT_JARS += \
-    system_ext:mediatek-common
+    system_ext:mediatek-common \
+    system_ext:mediatek-telecom-common \
+    system_ext:mediatek-telephony-common
 
 PRODUCT_PACKAGES += \
     mdota_symlink
@@ -298,10 +302,8 @@ PRODUCT_BOOT_JARS += \
 ifneq ($(wildcard vendor/xiaomi/degas/degas-vendor.mk),)
 PRODUCT_BOOT_JARS += \
     mediatek-telephony-base \
-    mediatek-telephony-common \
     mediatek-ims-common \
-    mediatek-ims-base \
-    mediatek-telecom-common
+    mediatek-ims-base
 endif
 
 PRODUCT_COPY_FILES += \
@@ -440,3 +442,8 @@ ifneq ($(wildcard packages/apps/OpenEUICC/Android.bp),)
 PRODUCT_PACKAGES += \
     OpenEUICC
 endif
+
+# LMOFreeform
+PRODUCT_PACKAGES += \
+    LMOFreeform \
+    LMOFreeformSidebar

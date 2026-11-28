@@ -5,7 +5,7 @@
 
 WITH_GMS := true
 
-TARGET_PROVIDES_FACE_UNLOCK_HAL := true
+TARGET_PROVIDES_FACE_UNLOCK_HAL := false
 
 # Inherit from those products. Most specific first.
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
