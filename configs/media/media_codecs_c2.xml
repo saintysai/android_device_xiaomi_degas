@@ -112,7 +112,7 @@
             <Limit name="size" min="64x64" max="4096x2176" />
             <Quirk name="wants-NAL-fragments" />
             <Feature name="adaptive-playback"/>
-            <Feature name="can-swap-width-height" />
+            <Feature name="can-swap-width-height" required="true" />
             <Limit name="concurrent-instances" max="15" />
             <Limit name="performance-point-3840x2160" value="60" />
         </MediaCodec>
@@ -127,6 +127,7 @@
         </MediaCodec>
         <MediaCodec name="c2.mtk.avc.decoder.lowlatency" type="video/avc">
             <Limit name="size" min="64x64" max="4096x2176" />
+            <Feature name="can-swap-width-height" required="true" />
             <Quirk name="wants-NAL-fragments" />
             <Feature name="adaptive-playback"/>
             <Feature name="low-latency"/>
@@ -136,6 +137,7 @@
         <MediaCodec name="c2.mtk.hevc.decoder" type="video/hevc">
             <Alias name="OMX.MTK.VIDEO.DECODER.HEVC" />
             <Limit name="size" min="16x16" max="4096x2176" />
+            <Feature name="can-swap-width-height" required="true" />
             <Feature name="adaptive-playback"/>
             <Limit name="concurrent-instances" max="15" />
             <Limit name="performance-point-3840x2160" value="60" />
@@ -143,6 +145,7 @@
         <MediaCodec name="c2.dolby.decoder.hevc" type="video/dolby-vision">
             <Alias name="OMX.MTK.VIDEO.DECODER.HEVC" />
             <Limit name="size" min="16x16" max="4096x2176" />
+            <Feature name="can-swap-width-height" required="true" />
             <Limit name="bitrate" range="1-160000000"/>
             <Feature name="adaptive-playback"/>
             <Limit name="concurrent-instances" max="15" />
@@ -168,6 +171,7 @@
         </MediaCodec>
         <MediaCodec name="c2.mtk.hevc.decoder.lowlatency" type="video/hevc">
             <Limit name="size" min="16x16" max="4096x2176" />
+            <Feature name="can-swap-width-height" required="true" />
             <Feature name="adaptive-playback"/>
             <Feature name="low-latency"/>
             <Limit name="concurrent-instances" max="15" />
@@ -183,6 +187,7 @@
         <MediaCodec name="c2.mtk.vp9.decoder" type="video/x-vnd.on2.vp9">
             <Alias name="OMX.MTK.VIDEO.DECODER.VP9" />
             <Limit name="size" min="16x16" max="4096x2176" />
+            <Feature name="can-swap-width-height" required="true" />
             <Feature name="adaptive-playback"/>
             <Limit name="concurrent-instances" max="15" />
             <Limit name="performance-point-3840x2160" value="60" />
@@ -198,6 +203,7 @@
         </MediaCodec>
         <MediaCodec name="c2.mtk.vp9.decoder.lowlatency" type="video/x-vnd.on2.vp9">
             <Limit name="size" min="16x16" max="4096x2176" />
+            <Feature name="can-swap-width-height" required="true" />
             <Feature name="adaptive-playback"/>
             <Feature name="low-latency"/>
             <Limit name="concurrent-instances" max="15" />
@@ -206,6 +212,7 @@
         <MediaCodec name="c2.mtk.av1.decoder" type="video/av01">
             <Alias name="OMX.MTK.VIDEO.DECODER.AV1" />
             <Limit name="size" min="16x16" max="4096x2176" />
+            <Feature name="can-swap-width-height" required="true" />
             <Feature name="adaptive-playback"/>
             <Limit name="concurrent-instances" max="15" />
             <Limit name="performance-point-3840x2160" value="60" />
@@ -221,6 +228,7 @@
         </MediaCodec>
         <MediaCodec name="c2.mtk.av1.decoder.lowlatency" type="video/av01">
             <Limit name="size" min="16x16" max="4096x2176" />
+            <Feature name="can-swap-width-height" required="true" />
             <Feature name="adaptive-playback"/>
             <Feature name="low-latency"/>
             <Limit name="concurrent-instances" max="15" />
@@ -308,6 +316,7 @@
         <MediaCodec name="c2.mtk.avc.encoder" type="video/avc" >
             <Alias name="OMX.MTK.VIDEO.ENCODER.AVC" />
             <Limit name="size" min="160x128" max="3840x2176" />
+            <Feature name="can-swap-width-height" required="true" />
             <Limit name="alignment" value="16x16" />
             <Limit name="block-size" value="16x16" />
             <Limit name="concurrent-instances" max="10" />
@@ -328,6 +337,7 @@
         <MediaCodec name="c2.mtk.hevc.encoder" type="video/hevc" >
             <Alias name="OMX.MTK.VIDEO.ENCODER.HEVC" />
             <Limit name="size" min="160x128" max="3840x2176" />
+            <Feature name="can-swap-width-height" required="true" />
             <Limit name="alignment" value="16x16" />
             <Limit name="block-size" value="16x16" />
             <Limit name="quality" range="0-100" default="50" />

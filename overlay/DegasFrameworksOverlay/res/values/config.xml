@@ -509,6 +509,8 @@
 
     <bool name="config_spatial_audio_head_tracking_enabled_default">true</bool>
 
+    <bool name="config_hotswapCapable">true</bool>
+
     <string-array name="config_telephonyEuiccDeviceCapabilities" translatable="false">
         <item>gsm,9</item>
         <item>utran,9</item>

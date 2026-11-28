@@ -30,5 +30,5 @@
     <integer name="config_udfpsEnrollProgressBar">90</integer>
     <bool name="config_useLegacyUdfpsUi">true</bool>
 
-    <bool name="config_face_enroll_hal_owns_camera">true</bool>
+    <bool name="config_face_enroll_hal_owns_camera">false</bool>
 </resources>
