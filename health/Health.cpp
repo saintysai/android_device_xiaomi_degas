@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -62,6 +63,18 @@ constexpr std::string_view kBatteryVoltageNowPath = "/sys/class/power_supply/bat
 constexpr std::string_view kBatteryInputSuspendPath =
         "/sys/class/power_supply/battery/input_suspend";
 constexpr std::string_view kBmsSohPath = "/sys/class/power_supply/bms/soh";
+constexpr std::string_view kBatterySohPath = "/sys/class/power_supply/battery/soh";
+constexpr std::string_view kBmsCycleCountPath = "/sys/class/power_supply/bms/cycle_count";
+constexpr std::string_view kBatteryCycleCountPath = "/sys/class/power_supply/battery/cycle_count";
+
+constexpr std::array<std::string_view, 2> kSohPaths = {
+        kBmsSohPath,
+        kBatterySohPath,
+};
+constexpr std::array<std::string_view, 2> kCycleCountPaths = {
+        kBmsCycleCountPath,
+        kBatteryCycleCountPath,
+};
 
 constexpr int64_t kMicroPerMilli = 1000LL;
 constexpr int64_t kMicroPerUnit = 1'000'000LL;
@@ -95,6 +108,7 @@ constexpr int32_t kFastAdapterDefaultWatts = 18;
 constexpr int32_t kFullBatteryLevel = 100;
 constexpr uint32_t kMinSohPercent = 1;
 constexpr uint32_t kMaxSohPercent = 100;
+constexpr uint32_t kMaxPlausibleCycleCount = 100'000;
 constexpr int64_t kMaxPlausibleChargeTimeSecs = 12LL * 60 * 60;
 
 std::optional<std::string> readSysfsString(std::string_view path) {
@@ -177,49 +191,87 @@ constexpr int32_t currentFromWattsAndUv(int32_t watts, int32_t voltageUv) {
     return clampCurrentUa(ua);
 }
 
-template <typename S>
-auto IsPathEmptyImpl(const S& s, int) -> decltype(s.empty(), bool()) {
-    return s.empty();
+template <size_t N>
+std::optional<uint32_t> readFirstValidSysfsUint(const std::array<std::string_view, N>& paths,
+                                                uint32_t minVal, uint32_t maxVal) {
+    for (std::string_view path : paths) {
+        if (const auto val = readSysfsUint(path); val && *val >= minVal && *val <= maxVal) {
+            return val;
+        }
+    }
+    return std::nullopt;
+}
+
+template <size_t N>
+std::optional<std::string> findFirstReadablePath(const std::array<std::string_view, N>& paths) {
+    for (std::string_view path : paths) {
+        std::string pathStr(path);
+        if (access(pathStr.c_str(), R_OK) == 0) {
+            return pathStr;
+        }
+    }
+    return std::nullopt;
 }
 
 template <typename S>
-auto IsPathEmptyImpl(const S& s, long) -> decltype(s.isEmpty(), bool()) {
-    return s.isEmpty();
+bool isPathEmpty(const S& s) {
+    if constexpr (requires { s.empty(); }) {
+        return s.empty();
+    } else if constexpr (requires { s.isEmpty(); }) {
+        return s.isEmpty();
+    } else {
+        return false;
+    }
 }
 
 template <typename ConfigT>
-auto ConfigureBmsSohPathImpl(ConfigT* config, const char* path, int)
-        -> decltype(config->batteryStateOfHealthPath = path, void()) {
-    if (IsPathEmptyImpl(config->batteryStateOfHealthPath, 0) && access(path, R_OK) == 0) {
-        config->batteryStateOfHealthPath = path;
+void configureBmsSohPath([[maybe_unused]] ConfigT* config) {
+    if constexpr (requires { config->batteryStateOfHealthPath = ""; }) {
+        if (isPathEmpty(config->batteryStateOfHealthPath)) {
+            if (const auto path = findFirstReadablePath(kSohPaths)) {
+                config->batteryStateOfHealthPath = path->c_str();
+            }
+        }
     }
 }
 
 template <typename ConfigT>
-void ConfigureBmsSohPathImpl(ConfigT*, const char*, long) {}
-
-template <typename InfoT>
-auto ApplyBatterySohImpl(InfoT* info, int32_t soh, int)
-        -> decltype(info->batteryHealthData->batteryStateOfHealth = soh, void()) {
-    if (!info->batteryHealthData.has_value()) {
-        info->batteryHealthData.emplace();
-    }
-    const auto current = info->batteryHealthData->batteryStateOfHealth;
-    if (current <= 0 || current > 100) {
-        info->batteryHealthData->batteryStateOfHealth = soh;
+void configureCycleCountPath([[maybe_unused]] ConfigT* config) {
+    if constexpr (requires { config->batteryCycleCountPath = ""; }) {
+        if (isPathEmpty(config->batteryCycleCountPath)) {
+            if (const auto path = findFirstReadablePath(kCycleCountPaths)) {
+                config->batteryCycleCountPath = path->c_str();
+            }
+        }
     }
 }
 
 template <typename InfoT>
-auto ApplyBatterySohImpl(InfoT* info, int32_t soh, long)
-        -> decltype(info->batteryStateOfHealth = soh, void()) {
-    if (info->batteryStateOfHealth <= 0 || info->batteryStateOfHealth > 100) {
-        info->batteryStateOfHealth = soh;
+void applyBatterySoh([[maybe_unused]] InfoT* info, [[maybe_unused]] int32_t soh) {
+    if constexpr (requires { info->batteryHealthData->batteryStateOfHealth = soh; }) {
+        if (!info->batteryHealthData.has_value()) {
+            info->batteryHealthData.emplace();
+        }
+        const auto current = info->batteryHealthData->batteryStateOfHealth;
+        if (current <= 0 || current > static_cast<int32_t>(kMaxSohPercent)) {
+            info->batteryHealthData->batteryStateOfHealth = soh;
+        }
+    } else if constexpr (requires { info->batteryStateOfHealth = soh; }) {
+        if (info->batteryStateOfHealth <= 0 ||
+            info->batteryStateOfHealth > static_cast<int32_t>(kMaxSohPercent)) {
+            info->batteryStateOfHealth = soh;
+        }
     }
 }
 
 template <typename InfoT>
-void ApplyBatterySohImpl(InfoT*, int32_t, ...) {}
+void applyBatteryCycleCount([[maybe_unused]] InfoT* info, [[maybe_unused]] int32_t cycleCount) {
+    if constexpr (requires { info->batteryCycleCount = cycleCount; }) {
+        if (info->batteryCycleCount < 0 || (info->batteryCycleCount == 0 && cycleCount > 0)) {
+            info->batteryCycleCount = cycleCount;
+        }
+    }
+}
 
 class DegasHealth : public Health {
   public:
@@ -247,9 +299,14 @@ class DegasHealth : public Health {
                     HealthInfo::BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED;
         }
 
-        if (const auto soh_pct = readSysfsUint(kBmsSohPath);
-            soh_pct && *soh_pct >= kMinSohPercent && *soh_pct <= kMaxSohPercent) {
-            ApplyBatterySohImpl(health_info, static_cast<int32_t>(*soh_pct), 0);
+        if (const auto soh_pct =
+                    readFirstValidSysfsUint(kSohPaths, kMinSohPercent, kMaxSohPercent)) {
+            applyBatterySoh(health_info, static_cast<int32_t>(*soh_pct));
+        }
+
+        if (const auto cycle_count =
+                    readFirstValidSysfsUint(kCycleCountPaths, 0, kMaxPlausibleCycleCount)) {
+            applyBatteryCycleCount(health_info, static_cast<int32_t>(*cycle_count));
         }
 
         if (!health_info->chargerAcOnline && !health_info->chargerUsbOnline) {
@@ -416,7 +473,8 @@ int main(int argc, char** argv) {
 
     auto config = std::make_unique<healthd_config>();
     ::android::hardware::health::InitHealthdConfig(config.get());
-    ConfigureBmsSohPathImpl(config.get(), std::string(kBmsSohPath).c_str(), 0);
+    configureBmsSohPath(config.get());
+    configureCycleCountPath(config.get());
     auto binder = ndk::SharedRefBase::make<DegasHealth>(kInstanceName, std::move(config));
 
     if (is_charger) {
