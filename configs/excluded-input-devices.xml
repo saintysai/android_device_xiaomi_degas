@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     Exclude LRA FF haptic input devices from EventHub/InputReader so they are
+     driven exclusively by the AIDL vibrator HAL (verified against degas kernel
+     modules haptic.ko -> "awinic_haptic" and si_haptic.ko -> "si_haptic").
+-->
+<devices>
+    <device name="awinic_haptic" />
+    <device name="si_haptic" />
+    <device name="qti-haptics" />
+    <device name="qcom-hv-haptics" />
+</devices>

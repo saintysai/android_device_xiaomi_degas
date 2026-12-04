@@ -12,22 +12,36 @@ on charger
     write /sys/class/devfreq/mtk-dvfsrc-devfreq/userspace/set_freq 0
 
 on init
+    write /sys/devices/system/cpu/cpuidle/current_governor teo
+
     # update cpus for cpuset cgroup
-    write /dev/cpuset/foreground/cpus 0-7
-    write /dev/cpuset/foreground/boost/cpus 0-7
+    write /dev/cpuset/foreground/cpus 0-6
     write /dev/cpuset/background/cpus 0-3
     write /dev/cpuset/system-background/cpus 0-3
+    write /dev/cpuset/restricted/cpus 0-3
+    write /dev/cpuset/audio-app/cpus 0-6
+    write /dev/cpuset/camera-daemon/cpus 0-7
     write /dev/cpuset/top-app/cpus 0-7
 
 on post-fs-data
     write /proc/sys/kernel/sched_pelt_multiplier 4
     write /proc/sys/kernel/sched_util_clamp_min_rt_default 0
 
+    write /proc/sys/vm/watermark_boost_factor 0
+    write /sys/kernel/mm/lru_gen/enabled y
+    write /sys/kernel/mm/lru_gen/min_ttl_ms 1000
+
     # zram
     write /sys/block/zram0/comp_algorithm lz4
-    write /proc/sys/vm/page-cluster 3
+    write /proc/sys/vm/page-cluster 0
     write /proc/sys/vm/swappiness 100
-    write /sys/kernel/mm/swap/vma_ra_enabled true
+    write /sys/kernel/mm/swap/vma_ra_enabled false
+
+    write /sys/block/sda/queue/iostats 0
+    write /sys/block/sdb/queue/iostats 0
+    write /sys/block/sdc/queue/iostats 0
+    write /sys/block/sda/queue/nr_requests 256
+    write /sys/block/sdc/queue/nr_requests 256
 
     # boot perf. tune
     write /dev/cpuctl/system/cpu.uclamp.min 100
@@ -41,12 +55,17 @@ on post-fs-data
     write /dev/cpuctl/background/cpu.uclamp.min 100
     write /dev/cpuctl/background/cpu.uclamp.latency_sensitive 1
 
-on property:sys.boot_completed=1
-    # zram writeback
+on boot
+    chown root system /dev/cpu_dma_latency
+    chmod 0660 /dev/cpu_dma_latency
+
     setprop persist.sys.zram_enabled 1
     swapon_all /vendor/etc/fstab.enableswap
 
-    write /proc/sys/kernel/sched_migration_cost_ns 200000
+on property:sys.boot_completed=1
+    write /sys/block/sda/queue/nr_requests 64
+    write /sys/block/sdb/queue/nr_requests 64
+    write /sys/block/sdc/queue/nr_requests 64
 
     # restore boot perf. tune
     write /sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq 0
@@ -56,14 +75,33 @@ on property:sys.boot_completed=1
 
     write /dev/cpuctl/system/cpu.uclamp.min 0
     write /dev/cpuctl/system/cpu.uclamp.latency_sensitive 0
+
+    write /dev/cpuctl/system-background/cpu.uclamp.max 40
     write /dev/cpuctl/system-background/cpu.uclamp.min 0
     write /dev/cpuctl/system-background/cpu.uclamp.latency_sensitive 0
+
+    write /dev/cpuctl/foreground/cpu.uclamp.max max
     write /dev/cpuctl/foreground/cpu.uclamp.min 0
     write /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 0
+
+    write /dev/cpuctl/top-app/cpu.uclamp.max max
     write /dev/cpuctl/top-app/cpu.uclamp.min 0
-    write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 0
+    write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
+
+    write /dev/cpuctl/background/cpu.uclamp.max 50
     write /dev/cpuctl/background/cpu.uclamp.min 0
     write /dev/cpuctl/background/cpu.uclamp.latency_sensitive 0
+
+    write /dev/cpuctl/nnapi-hal/cpu.uclamp.max max
+    write /dev/cpuctl/nnapi-hal/cpu.uclamp.min 75
+    write /dev/cpuctl/nnapi-hal/cpu.uclamp.latency_sensitive 1
+
+    write /dev/cpuctl/camera-daemon/cpu.uclamp.max max
+    write /dev/cpuctl/camera-daemon/cpu.uclamp.min 50
+    write /dev/cpuctl/camera-daemon/cpu.uclamp.latency_sensitive 1
+
+    write /proc/sys/kernel/sched_util_clamp_min_rt_default 96
+    write /proc/sys/kernel/sched_util_clamp_min 128
 
     # start cpuqos
     write /sys/devices/system/cpu/cpuqos/cpuqos_boot_complete 1
@@ -73,3 +111,12 @@ on property:sys.boot_completed=1
 
     # Enable PowerHAL hint processing
     setprop vendor.powerhal.init 1
+
+service vendor.hwcomposer-3-2 /vendor/bin/hw/android.hardware.graphics.composer@3.2-service
+    override
+    class hal animation
+    user system
+    group graphics drmrpc
+    capabilities SYS_NICE
+    onrestart restart surfaceflinger
+    task_profiles ProcessCapacityHigh HighPerformance
