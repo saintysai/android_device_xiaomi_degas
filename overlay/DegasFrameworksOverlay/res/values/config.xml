@@ -8,9 +8,8 @@
 
     <bool name="config_automatic_brightness_available">true</bool>
 
-    <integer name="config_brightness_ramp_rate_fast">4932</integer>
-
-    <integer name="config_brightness_ramp_rate_slow">3946</integer>
+    <integer name="config_brightness_ramp_rate_fast">106</integer>
+    <integer name="config_brightness_ramp_rate_slow">61</integer>
 
     <bool name="config_unplugTurnsOnScreen">true</bool>
 
@@ -28,28 +27,23 @@
     <integer name="config_shutdownBatteryTemperature">580</integer>
 
     <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.000854597</item>
-
     <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">1.0</item>
-
     <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.07496032</item>
+    <item name="config_screenBrightnessDimFloat" format="float" type="dimen">0.000854597</item>
 
     <integer name="config_screenBrightnessDoze">5</integer>
-
     <item name="config_screenBrightnessDozeFloat" format="float" type="dimen">0.019607844</item>
 
     <string name="config_dozeComponent" translatable="false">com.android.systemui/com.android.systemui.doze.DozeService</string>
     <bool name="config_dozeAlwaysOnDisplayAvailable">true</bool>
 
     <string name="config_dozeUdfpsLongPressSensorType" translatable="false">org.degas.sensor.udfps_long_press</string>
-
     <string name="config_dozeDoubleTapSensorType" translatable="false">org.degas.sensor.double_tap</string>
 
     <integer name="config_autoBrightnessBrighteningLightDebounce">1000</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">1000</integer>
 
-    <fraction name="config_autoBrightnessAdjustmentMaxGamma">100.0%</fraction>
-
-    <item name="config_screenBrightnessDimFloat" format="float" type="dimen">0.000854597</item>
+    <fraction name="config_autoBrightnessAdjustmentMaxGamma">300%</fraction>
 
     <integer-array name="config_autoBrightnessLevels">
         <item>1</item>
@@ -182,117 +176,6 @@
         <item>100000</item>
     </integer-array>
 
-    <integer-array name="config_autoBrightnessLcdBacklightValues">
-        <item>36</item>
-        <item>54</item>
-        <item>65</item>
-        <item>163</item>
-        <item>199</item>
-        <item>243</item>
-        <item>278</item>
-        <item>376</item>
-        <item>483</item>
-        <item>622</item>
-        <item>663</item>
-        <item>671</item>
-        <item>671</item>
-        <item>671</item>
-        <item>679</item>
-        <item>679</item>
-        <item>679</item>
-        <item>687</item>
-        <item>687</item>
-        <item>696</item>
-        <item>696</item>
-        <item>696</item>
-        <item>696</item>
-        <item>704</item>
-        <item>704</item>
-        <item>712</item>
-        <item>728</item>
-        <item>737</item>
-        <item>745</item>
-        <item>761</item>
-        <item>769</item>
-        <item>786</item>
-        <item>794</item>
-        <item>810</item>
-        <item>819</item>
-        <item>827</item>
-        <item>851</item>
-        <item>859</item>
-        <item>868</item>
-        <item>884</item>
-        <item>892</item>
-        <item>909</item>
-        <item>917</item>
-        <item>933</item>
-        <item>950</item>
-        <item>1122</item>
-        <item>1285</item>
-        <item>1474</item>
-        <item>1678</item>
-        <item>1850</item>
-        <item>2104</item>
-        <item>2293</item>
-        <item>2416</item>
-        <item>3022</item>
-        <item>3276</item>
-        <item>3412</item>
-        <item>3549</item>
-        <item>3685</item>
-        <item>3822</item>
-        <item>3958</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-        <item>4095</item>
-    </integer-array>
-
     <array name="config_autoBrightnessDisplayValuesNits">
         <item>3.5</item>
         <item>7.7</item>
@@ -399,30 +282,30 @@
         <item>929.2</item>
         <item>964.6</item>
         <item>1000.0</item>
-        <item>1005.0</item>
-        <item>1010.0</item>
+        <item>1007.5</item>
         <item>1015.0</item>
-        <item>1020.0</item>
-        <item>1025.0</item>
+        <item>1022.5</item>
         <item>1030.0</item>
-        <item>1035.0</item>
-        <item>1040.0</item>
+        <item>1037.5</item>
         <item>1045.0</item>
-        <item>1050.0</item>
+        <item>1052.5</item>
+        <item>1060.0</item>
+        <item>1067.5</item>
         <item>1075.0</item>
-        <item>1100.0</item>
-        <item>1125.0</item>
+        <item>1112.5</item>
         <item>1150.0</item>
-        <item>1175.0</item>
-        <item>1200.0</item>
-        <item>1200.0</item>
-        <item>1200.0</item>
-        <item>1200.0</item>
-        <item>1200.0</item>
-        <item>1200.0</item>
-        <item>1200.0</item>
-        <item>1200.0</item>
-        <item>1200.0</item>
+        <item>1187.5</item>
+        <item>1225.0</item>
+        <item>1262.5</item>
+        <item>1300.0</item>
+        <item>1337.5</item>
+        <item>1375.0</item>
+        <item>1412.5</item>
+        <item>1450.0</item>
+        <item>1487.5</item>
+        <item>1525.0</item>
+        <item>1562.5</item>
+        <item>1600.0</item>
     </array>
 
     <integer-array name="config_ambientThresholdLevels">
@@ -436,25 +319,25 @@
     </integer-array>
 
     <integer-array name="config_ambientBrighteningThresholds">
-        <item>2</item>
-        <item>6</item>
-        <item>10</item>
-        <item>30</item>
-        <item>100</item>
         <item>400</item>
-        <item>600</item>
-        <item>1000</item>
+        <item>300</item>
+        <item>250</item>
+        <item>200</item>
+        <item>200</item>
+        <item>200</item>
+        <item>200</item>
+        <item>200</item>
     </integer-array>
 
     <integer-array name="config_ambientDarkeningThresholds">
-        <item>800</item>
-        <item>800</item>
+        <item>600</item>
         <item>500</item>
-        <item>500</item>
-        <item>500</item>
-        <item>500</item>
-        <item>500</item>
-        <item>500</item>
+        <item>450</item>
+        <item>400</item>
+        <item>400</item>
+        <item>400</item>
+        <item>400</item>
+        <item>400</item>
     </integer-array>
 
     <integer-array name="config_screenBrighteningThresholds">
@@ -468,47 +351,24 @@
     <bool name="config_showNavigationBar">true</bool>
 
     <bool name="config_dozePulsePickup">true</bool>
-
     <bool name="config_dozeAlwaysOnEnabled">false</bool>
-
     <bool name="config_dozeSupportsAodWallpaper">true</bool>
 
     <bool name="config_powerDecoupleAutoSuspendModeFromDisplay">true</bool>
-
     <bool name="config_powerDecoupleInteractiveModeFromDisplay">true</bool>
 
     <bool name="config_enableWifiDisplay">true</bool>
 
     <bool name="config_useDevInputEventForAudioJack">true</bool>
 
+    <bool name="config_telephony5gStandalone">true</bool>
+    <bool name="config_telephony5gNonStandalone">true</bool>
+    <bool name="config_device_volte_available">true</bool>
+    <bool name="config_device_vt_available">true</bool>
+    <bool name="config_device_wfc_ims_available">true</bool>
+    <bool name="config_allow_ussd_over_ims">true</bool>
+
     <integer name="config_num_physical_slots">2</integer>
-
-    <bool name="config_enableBurnInProtection">true</bool>
-
-    <string name="config_mainBuiltInDisplayCutout" translatable="false">M 0,0 H -30 V 138 H 30 V 0 H 0 Z</string>
-
-    <bool name="config_zramWriteback">true</bool>
-
-    <integer name="config_defaultRefreshRate">0</integer>
-
-    <integer name="config_defaultPeakRefreshRate">144</integer>
-
-    <integer name="config_udfpsRefreshRate">120</integer>
-
-    <bool name="config_supportDoubleTapWake">true</bool>
-
-    <bool name="config_enableWcgMode">true</bool>
-
-    <string name="config_mainDisplayShape" translatable="false">M105 0h1010s105 0 105 105v2502s0 105 -105 105h-1010s-105 0 -105 -105v-2502s0 -105 105 -105</string>
-
-    <bool name="config_adaptive_sleep_available">true</bool>
-
-    <bool name="config_screen_off_udfps_enabled">true</bool>
-
-    <bool name="config_screen_off_udfps_default_on">true</bool>
-
-    <bool name="config_spatial_audio_head_tracking_enabled_default">true</bool>
-
     <bool name="config_hotswapCapable">true</bool>
 
     <string-array name="config_telephonyEuiccDeviceCapabilities" translatable="false">
@@ -522,4 +382,20 @@
     <integer-array name="non_removable_euicc_slots">
         <item>1</item>
     </integer-array>
+
+    <bool name="config_enableBurnInProtection">true</bool>
+
+    <string name="config_mainBuiltInDisplayCutout" translatable="false">M 0,0 H -30 V 138 H 30 V 0 H 0 Z</string>
+    <string name="config_mainDisplayShape" translatable="false">M105 0h1010s105 0 105 105v2502s0 105 -105 105h-1010s-105 0 -105 -105v-2502s0 -105 105 -105</string>
+
+    <integer name="config_defaultRefreshRate">0</integer>
+    <integer name="config_defaultPeakRefreshRate">144</integer>
+
+    <bool name="config_supportDoubleTapWake">true</bool>
+
+    <bool name="config_enableWcgMode">true</bool>
+
+    <bool name="config_adaptive_sleep_available">true</bool>
+
+    <bool name="config_spatial_audio_head_tracking_enabled_default">true</bool>
 </resources>

@@ -1,0 +1,74 @@
+//
+// SPDX-FileCopyrightText: The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+prebuilt_etc {
+    name: "mediatek-common.xml",
+    src: "mediatek-common.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "mediatek-framework.xml",
+    src: "mediatek-framework.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "mediatek-ims-base.xml",
+    src: "mediatek-ims-base.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "mediatek-ims-common.xml",
+    src: "mediatek-ims-common.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "mediatek-ims-extension-plugin.xml",
+    src: "mediatek-ims-extension-plugin.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "mediatek-telecom-common.xml",
+    src: "mediatek-telecom-common.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "mediatek-telephony-base.xml",
+    src: "mediatek-telephony-base.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "mediatek-telephony-common.xml",
+    src: "mediatek-telephony-common.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-com.mediatek.ims.xml",
+    src: "privapp-permissions-com.mediatek.ims.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-com.mediatek.telephony.xml",
+    src: "privapp-permissions-com.mediatek.telephony.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}

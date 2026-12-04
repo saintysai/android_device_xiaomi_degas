@@ -9,4 +9,6 @@
     <integer name="config_keyguardMaxRefreshRate">60</integer>
 
     <bool name="doze_display_state_supported">true</bool>
+
+    <bool name="doze_suspend_display_state_supported">true</bool>
 </resources>
