@@ -8,6 +8,11 @@ cc_library {
     vendor: true,
     srcs: ["UdfpsHandler.cpp"],
     compile_multilib: "64",
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
     shared_libs: [
         "libbase",
     ],
