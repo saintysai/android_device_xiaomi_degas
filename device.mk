@@ -28,6 +28,12 @@ AB_OTA_POSTINSTALL_CONFIG += \
     FILESYSTEM_TYPE_system=$(PRODUCT_SYSTEM_PARTITIONS_FILE_SYSTEM_TYPE) \
     POSTINSTALL_OPTIONAL_system=true
 
+AB_OTA_POSTINSTALL_CONFIG += \
+    RUN_POSTINSTALL_vendor=true \
+    POSTINSTALL_PATH_vendor=bin/checkpoint_gc \
+    FILESYSTEM_TYPE_vendor=erofs \
+    POSTINSTALL_OPTIONAL_vendor=true
+
 PRODUCT_PACKAGES += \
     android.hardware.boot-service.mediatek \
     android.hardware.boot-service.mediatek_recovery
@@ -37,10 +43,18 @@ PRODUCT_PACKAGES += \
     create_pl_dev.recovery
 
 PRODUCT_PACKAGES += \
+    checkpoint_gc \
     otapreopt_script \
     update_engine \
     update_engine_sideload \
     update_verifier
+
+PRODUCT_PACKAGES += \
+    e2fsck.vendor_ramdisk \
+    fsck.f2fs.vendor_ramdisk \
+    linker.vendor_ramdisk \
+    resize2fs.vendor_ramdisk \
+    tune2fs.vendor_ramdisk
 
 # Audio
 PRODUCT_PACKAGES += \
@@ -57,22 +71,28 @@ PRODUCT_PACKAGES += \
 
 PRODUCT_PACKAGES += \
     MtkInCallService \
+    libaudiotrack_degas_shim \
     libbase-v34
 
 PRODUCT_COPY_FILES += \
-    $(call find-copy-subdir-files,*,$(LOCAL_PATH)/configs/audio/,$(TARGET_COPY_OUT_VENDOR)/etc)
-
-PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_with_le_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml
 
-PRODUCT_PACKAGES += \
-    android.hardware.audio.low_latency.prebuilt.xml
-
+ifneq ($(wildcard vendor/xiaomi/degas-dolby/fx/fx.mk),)
+TARGET_EXCLUDES_AUDIOFX := true
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
+    $(LOCAL_PATH)/configs/audio/audio_effects_dolby.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml
+else
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/audio/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml
+endif
+
+PRODUCT_PACKAGES += \
+    android.hardware.audio.low_latency.prebuilt.xml \
+    android.software.midi.prebuilt.xml
 
 $(call soong_config_set_bool,android_hardware_audio,skip_speaker_layout_channel_mask_field,true)
 
@@ -132,13 +152,16 @@ PRODUCT_VENDOR_LINKER_CONFIG_FRAGMENTS += \
 PRODUCT_PACKAGES += \
     fastbootd
 
-# Face unlock: stock libmiface expects the VNDK v34 native_handle_t ABI from
-# prebuilt libcamera2ndk_vendor, which links cameraservice AIDL V1 NDK libs.
+ifeq ($(TARGET_PROVIDES_FACE_UNLOCK_HAL),true)
 PRODUCT_PACKAGES += \
     android.frameworks.cameraservice.common-V1-ndk \
     android.frameworks.cameraservice.device-V1-ndk \
     android.frameworks.cameraservice.service-V1-ndk
 
+PRODUCT_VENDOR_PROPERTIES += \
+    persist.vendor.mifaced.fastlaunch=1 \
+    ro.vendor.miface.started=true
+endif
 
 # Fingerprint
 PRODUCT_PACKAGES += \
@@ -194,9 +217,9 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init/init.recovery.mt6897.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.mt6897.rc
 
-# Input device config (goodix touch registers as virtual input)
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/idc/goodix_ts.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/goodix_ts.idc
+    $(LOCAL_PATH)/configs/idc/goodix_ts.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/goodix_ts.idc \
+    $(LOCAL_PATH)/configs/idc/focaltech_ts.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/focaltech_ts.idc
 
 # Keymint
 PRODUCT_PACKAGES += \
@@ -208,7 +231,10 @@ PRODUCT_COPY_FILES += \
 
 # Media
 PRODUCT_COPY_FILES += \
-    $(call find-copy-subdir-files,*,$(LOCAL_PATH)/configs/media,$(TARGET_COPY_OUT_VENDOR)/etc)
+    $(LOCAL_PATH)/configs/media/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
+    $(LOCAL_PATH)/configs/media/media_codecs_c2_mtk.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_c2_mtk.xml \
+    $(LOCAL_PATH)/configs/media/media_codecs_performance.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_performance.xml \
+    $(LOCAL_PATH)/configs/media/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml
 
 # Net
 PRODUCT_PACKAGES += \
@@ -225,6 +251,10 @@ PRODUCT_PACKAGES += \
     com.android.nfc_extras \
     SecureElement \
     Tag
+
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/nfc/libnfc-nci.conf:$(TARGET_COPY_OUT_ODM)/etc/libnfc-nci.conf \
+    $(LOCAL_PATH)/configs/nfc/libnfc-nxp.conf:$(TARGET_COPY_OUT_ODM)/etc/libnfc-nxp.conf
 
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.nfc.ese.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/android.hardware.nfc.ese.xml \
@@ -245,18 +275,34 @@ $(call inherit-product, hardware/mediatek/overlay/mssi.mk)
 PRODUCT_PACKAGES += \
     DegasCarrierConfigOverlay \
     DegasFrameworksOverlay \
+    DegasScreenOffUdfpsOverlay \
     DegasSettingsOverlay \
     DegasSystemUIOverlay \
-    DegasWifiOverlay
+    DegasUdfpsRefreshRateOverlay \
+    DegasWifiOverlay \
+    SettingsProviderOverlayDegas \
+    TelephonyResOverlayDegas \
+    TetheringResOverlayDegas
+
+ifeq ($(TARGET_PROVIDES_FACE_UNLOCK_HAL),true)
+PRODUCT_PACKAGES += \
+    DegasSettingsFaceHalOverlay
+endif
 
 ifneq ($(wildcard packages/apps/Aperture/Android.bp),)
 PRODUCT_PACKAGES += \
     LineageApertureOverlayDegas
 endif
 
-ifneq ($(wildcard vendor/lineage/overlay/rro_packages/NcmTetheringOverlay/Android.bp),)
+ifneq ($(wildcard packages/apps/Dialer/Android.bp),)
 PRODUCT_PACKAGES += \
-    NcmTetheringOverlay
+    LineageDialerDegas
+endif
+
+ifneq ($(wildcard hardware/xiaomi/PowerOffAlarm/Android.bp),)
+PRODUCT_PACKAGES += \
+    PowerOffAlarm \
+    PowerOffAlarmOverlayDegas
 endif
 
 # Partitions
@@ -277,18 +323,22 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json
 
 # Properties
-include hardware/mediatek/configs/properties/vendor_logtag.mk
+include $(LOCAL_PATH)/vendor_logtag.mk
 
 # Radio
-ENABLE_VENDOR_RIL_SERVICE := true
-
 $(call inherit-product, hardware/lineage/compat/frameworks/compat.mk)
-# Add system_ext:mediatek-common only; stock mediatek-telephony/telecom jars live in /system.
-PRODUCT_PACKAGES += \
-    mediatek-common
 
-PRODUCT_BOOT_JARS += \
-    system_ext:mediatek-common
+PRODUCT_PACKAGES += \
+    mediatek-common \
+    mediatek-common.xml \
+    mediatek-ims-base.xml \
+    mediatek-ims-common.xml \
+    mediatek-ims-extension-plugin.xml \
+    mediatek-telecom-common.xml \
+    mediatek-telephony-base.xml \
+    mediatek-telephony-common.xml \
+    privapp-permissions-com.mediatek.ims.xml \
+    privapp-permissions-com.mediatek.telephony.xml
 
 PRODUCT_PACKAGES += \
     mdota_symlink
@@ -299,57 +349,48 @@ PRODUCT_PACKAGES += \
 PRODUCT_BOOT_JARS += \
     xiaomi-telephony-stub
 
-ifneq ($(wildcard vendor/xiaomi/degas/degas-vendor.mk),)
-PRODUCT_BOOT_JARS += \
-    mediatek-telephony-base \
-    mediatek-telephony-common \
-    mediatek-ims-common \
-    mediatek-ims-base \
-    mediatek-telecom-common
-endif
-
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/permissions/privapp-permissions-com.mediatek.ims.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-com.mediatek.ims.xml \
-    $(LOCAL_PATH)/configs/permissions/privapp-permissions-com.xiaomi.settings.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-com.xiaomi.settings.xml \
-    $(LOCAL_PATH)/configs/permissions/privapp-permissions-com.mediatek.telephony.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/privapp-permissions-com.mediatek.telephony.xml
-
 PRODUCT_PACKAGES += \
     android.hardware.telephony.gsm.prebuilt.xml \
     android.hardware.telephony.ims.prebuilt.xml
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.telephony.euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.xml \
+    frameworks/native/data/etc/android.hardware.telephony.euicc.mep.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.mep.xml
+
+ifneq ($(wildcard packages/apps/OpenEUICC/Android.bp),)
+PRODUCT_PACKAGES += \
+    OpenEUICC
+endif
 
 # Screen density
 PRODUCT_AAPT_CONFIG := normal
 PRODUCT_AAPT_PREF_CONFIG := xxhdpi
 
-# Security patch level (OS3.0.306.0.WNEEUXM vendor SPL)
-BOOT_SECURITY_PATCH := 2026-08-01
-INIT_BOOT_SECURITY_PATCH := $(BOOT_SECURITY_PATCH)
-VENDOR_SECURITY_PATCH := $(BOOT_SECURITY_PATCH)
-
 # Sensors
 PRODUCT_PACKAGES += \
-   android.hardware.sensors-service.xiaomi-multihal
+    android.hardware.sensors-service.xiaomi-multihal
 
 PRODUCT_PACKAGES += \
-   sensors.dynamic_sensor_hal
+    sensors.dynamic_sensor_hal
 
-# Supplies the one-shot wake sensor behind config_dozeUdfpsLongPressSensorType;
-# no hardware sensor reports a fingerprint press on this device.
 PRODUCT_PACKAGES += \
-   sensors.udfps.degas
+    sensors.udfps.degas
 
 # Ours, not the extracted blob, so that the sub-HAL above is listed.
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/sensors/hals.conf:$(TARGET_COPY_OUT_VENDOR)/etc/sensors/hals.conf
 
 PRODUCT_PACKAGES += \
-   android.hardware.sensor.dynamic.head_tracker.prebuilt.xml \
-   android.hardware.sensor.gyroscope.prebuilt.xml \
-   android.hardware.sensor.proximity.prebuilt.xml \
-   android.hardware.sensor.stepdetector.prebuilt.xml
+    android.hardware.sensor.accelerometer.prebuilt.xml \
+    android.hardware.sensor.compass.prebuilt.xml \
+    android.hardware.sensor.dynamic.head_tracker.prebuilt.xml \
+    android.hardware.sensor.gyroscope.prebuilt.xml \
+    android.hardware.sensor.light.prebuilt.xml \
+    android.hardware.sensor.proximity.prebuilt.xml \
+    android.hardware.sensor.stepcounter.prebuilt.xml \
+    android.hardware.sensor.stepdetector.prebuilt.xml
 
 # Shipping API level
-BOARD_SHIPPING_API_LEVEL := 34
 PRODUCT_SHIPPING_API_LEVEL := 34
 
 # Soong namespaces
@@ -370,7 +411,6 @@ $(call soong_config_set_bool,xiaomi,disable_touchfeature_aidl,true)
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml
 
-# Thermal
 PRODUCT_PACKAGES += \
     android.hardware.thermal-service.mediatek \
     libperfmgr.vendor \
@@ -379,7 +419,6 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/thermal_info_config.json:$(TARGET_COPY_OUT_VENDOR)/etc/thermal_info_config.json \
     $(LOCAL_PATH)/configs/thermald-devices.conf:$(TARGET_COPY_OUT_VENDOR)/etc/thermald-devices.conf \
-    $(LOCAL_PATH)/configs/thermal-nolimits.conf:$(TARGET_COPY_OUT_ODM)/etc/thermal-nolimits.conf \
     $(LOCAL_PATH)/configs/displayconfig/display_id_4627039422300187648.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_id_4627039422300187648.xml
 
 # Verified boot
@@ -402,7 +441,13 @@ PRODUCT_PACKAGES += \
 $(call soong_config_set_bool,android_hardware_mediatek_usb,audio_accessory_supported,true)
 
 # Vibrator
-$(call inherit-product, vendor/qcom/opensource/vibrator/vibrator-vendor-product.mk)
+$(call soong_config_set,vibrator,vibratortargets,vibratoraidlV2target)
+
+PRODUCT_PACKAGES += \
+    vendor.qti.hardware.vibrator.service
+
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/excluded-input-devices.xml:$(TARGET_COPY_OUT_VENDOR)/etc/excluded-input-devices.xml
 
 # Wifi
 $(call soong_config_set_bool,mediatek_wifi_hal,use_pre_u_qpr2_struct,true)
@@ -412,7 +457,7 @@ PRODUCT_PACKAGES += \
     hostapd \
     libwifi-hal-wrapper \
     wpa_supplicant \
-    wpa_supplicant.conf
+    wpa_supplicant_degas.conf
 
 PRODUCT_PACKAGES += \
     android.hardware.wifi.prebuilt.xml \
@@ -434,22 +479,25 @@ $(call inherit-product-if-exists, vendor/xiaomi/degas-dolby/spatial/spatial.mk)
 $(call inherit-product-if-exists, vendor/xiaomi/degas-dolby/fx/fx.mk)
 
 # Dolby decoders (stock Codec2 audio and Dolby Vision services).
-# Kept disabled for initial Android 17 (cnb) bring-up until Codec2 HIDL -v34 ABI
 # compatibility is audited against A17 libcodec2_vndk / libdolbyc2_shim.
 DEGAS_DOLBY_VISION := false
 DEGAS_DOLBY_VISION_ABI_REVIEWED := false
 $(call inherit-product-if-exists, vendor/xiaomi/degas-dolby/codec/codec.mk)
 
+ifneq ($(wildcard vendor/xiaomi/degas-dolby/codec/codec.mk),)
+ifeq ($(DEGAS_DOLBY_VISION),true)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/media/media_codecs_c2_with_dolby_vision.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_c2.xml \
+    $(LOCAL_PATH)/configs/media/media_codecs_dolby_vision.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_dolby_vision.xml
+else
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/media/media_codecs_c2_with_dolby_audio.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_c2.xml
+endif
+else
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/media/media_codecs_c2.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_c2.xml
+endif
+
 # Xiaomi charging stack (micharge, batteryantiaging, charge_logger). The files live outside
 # this repository; the lane is skipped when it is not staged.
 $(call inherit-product-if-exists, vendor/xiaomi/degas-charge/charge.mk)
-
-# eSIM (eUICC + MEP + OpenEUICC privileged LPA)
-PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.telephony.euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.xml \
-    frameworks/native/data/etc/android.hardware.telephony.euicc.mep.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.mep.xml
-
-ifneq ($(wildcard packages/apps/OpenEUICC/Android.bp),)
-PRODUCT_PACKAGES += \
-    OpenEUICC
-endif
