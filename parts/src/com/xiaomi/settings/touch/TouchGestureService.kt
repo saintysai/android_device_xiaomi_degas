@@ -41,12 +41,17 @@ class TouchGestureService : Service() {
                 val action = intent.action ?: return
                 workerHandler.post {
                     when (action) {
-                        TouchTuningController.ACTION_CONFIG_CHANGED -> {
+                        TouchPollingController.ACTION_POLLING_CHANGED -> {
                             TouchPollingController.apply(this@TouchGestureService)
+                        }
+                        TouchTuningController.ACTION_TUNING_CHANGED -> {
                             TouchTuningController.apply(this@TouchGestureService)
                         }
                         TouchTuningController.ACTION_RESET_DEFAULTS -> {
                             TouchTuningController.applyResetDefaults(this@TouchGestureService)
+                        }
+                        Intent.ACTION_USER_SWITCHED -> {
+                            applyDoubleTapSetting()
                         }
                     }
                 }
@@ -82,7 +87,6 @@ class TouchGestureService : Service() {
         workerThread = HandlerThread(TAG).apply { start() }
         workerHandler = Handler(workerThread.looper)
         displayManager = getSystemService(DisplayManager::class.java)
-        lastWasOn = getDisplayState() == Display.STATE_ON
 
         contentResolver.registerContentObserver(
             Settings.Secure.getUriFor(Settings.Secure.DOUBLE_TAP_TO_WAKE),
@@ -90,15 +94,25 @@ class TouchGestureService : Service() {
             settingsObserver,
             UserHandle.USER_ALL,
         )
+        contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(SETTING_DOZE_DOUBLE_TAP_GESTURE),
+            false,
+            settingsObserver,
+            UserHandle.USER_ALL,
+        )
         val filter =
             IntentFilter().apply {
-                addAction(TouchTuningController.ACTION_CONFIG_CHANGED)
+                addAction(TouchPollingController.ACTION_POLLING_CHANGED)
+                addAction(TouchTuningController.ACTION_TUNING_CHANGED)
                 addAction(TouchTuningController.ACTION_RESET_DEFAULTS)
+                addAction(Intent.ACTION_USER_SWITCHED)
             }
         registerReceiver(configReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         displayManager.registerDisplayListener(displayListener, workerHandler)
 
         workerHandler.post {
+            lastWasOn = getDisplayState() == Display.STATE_ON
+            TouchTuningController.warmModeRanges()
             applyDoubleTapSetting()
             if (TouchPollingController.isEnabled(this)) {
                 TouchPollingController.apply(this)
@@ -121,9 +135,9 @@ class TouchGestureService : Service() {
     }
 
     override fun onDestroy() {
-        contentResolver.unregisterContentObserver(settingsObserver)
-        unregisterReceiver(configReceiver)
-        displayManager.unregisterDisplayListener(displayListener)
+        runCatching { contentResolver.unregisterContentObserver(settingsObserver) }
+        runCatching { unregisterReceiver(configReceiver) }
+        runCatching { displayManager.unregisterDisplayListener(displayListener) }
         workerHandler.removeCallbacksAndMessages(null)
         workerThread.quitSafely()
         super.onDestroy()
@@ -135,14 +149,22 @@ class TouchGestureService : Service() {
         displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_UNKNOWN
 
     private fun applyDoubleTapSetting() {
-        val enabled =
+        val dt2w =
             Settings.Secure.getIntForUser(
                 contentResolver,
                 Settings.Secure.DOUBLE_TAP_TO_WAKE,
                 0,
                 UserHandle.USER_CURRENT,
             ) != 0
-        if (DEBUG) Log.d(TAG, "double tap to wake enabled=$enabled")
+        val dozeDoubleTap =
+            Settings.Secure.getIntForUser(
+                contentResolver,
+                SETTING_DOZE_DOUBLE_TAP_GESTURE,
+                0,
+                UserHandle.USER_CURRENT,
+            ) != 0
+        val enabled = dt2w || dozeDoubleTap
+        if (DEBUG) Log.d(TAG, "double tap enabled=$enabled (dt2w=$dt2w, dozeDt2p=$dozeDoubleTap)")
         TouchFeatureWrapper.setModeValue(
             TouchFeatureWrapper.TOUCH_ID_PRIMARY,
             TouchFeatureWrapper.MODE_TOUCH_DOUBLETAP,
@@ -153,6 +175,7 @@ class TouchGestureService : Service() {
     companion object {
         private const val TAG = "TouchGestureService"
         private val DEBUG = Log.isLoggable(TAG, Log.DEBUG)
+        private const val SETTING_DOZE_DOUBLE_TAP_GESTURE = "doze_pulse_on_double_tap"
 
         fun startService(context: Context) {
             context.startServiceAsUser(

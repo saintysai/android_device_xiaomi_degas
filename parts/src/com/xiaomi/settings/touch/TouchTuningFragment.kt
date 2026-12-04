@@ -6,16 +6,24 @@
 package com.xiaomi.settings.touch
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.preference.Preference
 import com.android.settingslib.widget.MainSwitchPreference
 import com.android.settingslib.widget.SettingsBasePreferenceFragment
 import com.android.settingslib.widget.SliderPreference
 import com.xiaomi.settings.R
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class TouchTuningFragment :
     SettingsBasePreferenceFragment(),
     Preference.OnPreferenceChangeListener,
     Preference.OnPreferenceClickListener {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var rangeExecutor: ExecutorService? = null
+    private var rangeWarmInFlight = false
 
     private var gameModeSwitch: MainSwitchPreference? = null
     private var upThresholdSlider: SliderPreference? = null
@@ -38,7 +46,7 @@ class TouchTuningFragment :
             findPreference<SliderPreference>(KEY_UP_THRESHOLD)?.apply {
                 configureSlider(
                     mode = TouchFeatureWrapper.MODE_TOUCH_UP_THRESHOLD,
-                    current = TouchTuningController.getUpThreshold(context),
+                    current = TouchTuningController.getUpThreshold(context, allowBinder = false),
                     enabled = enabled,
                 )
             }
@@ -47,7 +55,7 @@ class TouchTuningFragment :
             findPreference<SliderPreference>(KEY_TOLERANCE)?.apply {
                 configureSlider(
                     mode = TouchFeatureWrapper.MODE_TOUCH_TOLERANCE,
-                    current = TouchTuningController.getTolerance(context),
+                    current = TouchTuningController.getTolerance(context, allowBinder = false),
                     enabled = enabled,
                 )
             }
@@ -56,7 +64,7 @@ class TouchTuningFragment :
             findPreference<SliderPreference>(KEY_EDGE_FILTER)?.apply {
                 configureSlider(
                     mode = TouchFeatureWrapper.MODE_TOUCH_EDGE_FILTER,
-                    current = TouchTuningController.getEdgeFilter(context),
+                    current = TouchTuningController.getEdgeFilter(context, allowBinder = false),
                     enabled = enabled,
                 )
             }
@@ -65,11 +73,27 @@ class TouchTuningFragment :
             findPreference<Preference>(KEY_RESET)?.apply {
                 onPreferenceClickListener = this@TouchTuningFragment
             }
+
+        refreshRangesAsyncIfNeeded()
     }
 
     override fun onResume() {
         super.onResume()
         syncUi()
+        refreshRangesAsyncIfNeeded()
+    }
+
+    override fun onDestroyView() {
+        rangeWarmInFlight = false
+        rangeExecutor?.shutdownNow()
+        rangeExecutor = null
+        mainHandler.removeCallbacksAndMessages(null)
+        gameModeSwitch = null
+        upThresholdSlider = null
+        toleranceSlider = null
+        edgeFilterSlider = null
+        resetPref = null
+        super.onDestroyView()
     }
 
     override fun onPreferenceChange(preference: Preference, newValue: Any?): Boolean {
@@ -107,11 +131,42 @@ class TouchTuningFragment :
         return true
     }
 
-    private fun SliderPreference.configureSlider(mode: Int, current: Int, enabled: Boolean) {
-        val range = TouchTuningController.getModeRange(mode)
+    private fun refreshRangesAsyncIfNeeded() {
+        if (TouchTuningController.hasCachedRanges() || rangeWarmInFlight) return
+        rangeWarmInFlight = true
+        rangeExecutor?.shutdownNow()
+        val executor = Executors.newSingleThreadExecutor()
+        rangeExecutor = executor
+        executor.execute {
+            try {
+                TouchTuningController.warmModeRanges()
+            } finally {
+                mainHandler.post {
+                    rangeWarmInFlight = false
+                    if (!isAdded || view == null) return@post
+                    applySliderBounds()
+                    syncUi()
+                }
+            }
+        }
+    }
+
+    private fun applySliderBounds() {
+        upThresholdSlider?.applyRange(TouchFeatureWrapper.MODE_TOUCH_UP_THRESHOLD)
+        toleranceSlider?.applyRange(TouchFeatureWrapper.MODE_TOUCH_TOLERANCE)
+        edgeFilterSlider?.applyRange(TouchFeatureWrapper.MODE_TOUCH_EDGE_FILTER)
+    }
+
+    private fun SliderPreference.applyRange(mode: Int): TouchTuningController.ModeRange {
+        val range = TouchTuningController.getModeRange(mode, allowBinder = false)
         min = 0
         max = range.max
         min = range.min
+        return range
+    }
+
+    private fun SliderPreference.configureSlider(mode: Int, current: Int, enabled: Boolean) {
+        val range = applyRange(mode)
         sliderIncrement = 1
         setTickVisible(true)
         setHapticFeedbackMode(SliderPreference.HAPTIC_FEEDBACK_MODE_ON_TICKS)
@@ -131,13 +186,14 @@ class TouchTuningFragment :
     }
 
     private fun syncUi() {
-        val context = requireContext()
+        val context = context ?: return
         val enabled = TouchTuningController.isGameModeEnabled(context)
         gameModeSwitch?.isChecked = enabled
         setSlidersEnabled(enabled)
-        upThresholdSlider?.value = TouchTuningController.getUpThreshold(context)
-        toleranceSlider?.value = TouchTuningController.getTolerance(context)
-        edgeFilterSlider?.value = TouchTuningController.getEdgeFilter(context)
+        upThresholdSlider?.value =
+            TouchTuningController.getUpThreshold(context, allowBinder = false)
+        toleranceSlider?.value = TouchTuningController.getTolerance(context, allowBinder = false)
+        edgeFilterSlider?.value = TouchTuningController.getEdgeFilter(context, allowBinder = false)
     }
 
     companion object {

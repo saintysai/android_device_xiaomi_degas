@@ -11,7 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
-import android.hardware.display.AmbientDisplayConfiguration
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
@@ -19,11 +19,13 @@ import android.os.SystemProperties
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
+import android.view.Display
 
 class ColorService : Service() {
     private lateinit var workerThread: HandlerThread
     private lateinit var workerHandler: Handler
-    private lateinit var ambientConfig: AmbientDisplayConfiguration
+    private lateinit var displayManager: DisplayManager
+    private var lastDisplayState = Display.STATE_UNKNOWN
     @Volatile private var isDozing = false
 
     private val settingObserver by lazy {
@@ -35,7 +37,26 @@ class ColorService : Service() {
         }
     }
 
-    private val screenStateReceiver =
+    private val restoreRunnable = Runnable {
+        if (isDozing || getDisplayState() != Display.STATE_ON) return@Runnable
+        if (DEBUG) Log.d(TAG, "Restoring color mode and True Tone")
+        setCurrentColorMode()
+        DisplayFeatureController.applyTrueTone(this)
+    }
+
+    private val displayListener =
+        object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+
+            override fun onDisplayRemoved(displayId: Int) {}
+
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId != Display.DEFAULT_DISPLAY) return
+                updateDisplayState()
+            }
+        }
+
+    private val eventReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val action = intent.action ?: return
@@ -48,24 +69,21 @@ class ColorService : Service() {
         if (DEBUG) Log.d(TAG, "onCreate")
         workerThread = HandlerThread(TAG).apply { start() }
         workerHandler = Handler(workerThread.looper)
-        ambientConfig = AmbientDisplayConfiguration(this)
+        displayManager = getSystemService(DisplayManager::class.java)
         contentResolver.registerContentObserver(
             Settings.System.getUriFor(Settings.System.DISPLAY_COLOR_MODE),
             false,
             settingObserver,
-            UserHandle.USER_CURRENT,
+            UserHandle.USER_ALL,
         )
         val filter =
             IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(DisplayFeatureController.ACTION_CONFIG_CHANGED)
+                addAction(DisplayFeatureController.ACTION_TRUE_TONE_CHANGED)
+                addAction(Intent.ACTION_USER_SWITCHED)
             }
-        registerReceiver(screenStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        workerHandler.post {
-            setCurrentColorMode()
-            DisplayFeatureController.applyTrueTone(this)
-        }
+        registerReceiver(eventReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        displayManager.registerDisplayListener(displayListener, workerHandler)
+        workerHandler.post { updateDisplayState() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -75,8 +93,9 @@ class ColorService : Service() {
 
     override fun onDestroy() {
         if (DEBUG) Log.d(TAG, "onDestroy")
-        contentResolver.unregisterContentObserver(settingObserver)
-        unregisterReceiver(screenStateReceiver)
+        runCatching { contentResolver.unregisterContentObserver(settingObserver) }
+        runCatching { unregisterReceiver(eventReceiver) }
+        runCatching { displayManager.unregisterDisplayListener(displayListener) }
         workerHandler.removeCallbacksAndMessages(null)
         workerThread.quitSafely()
         super.onDestroy()
@@ -84,45 +103,64 @@ class ColorService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun handleAction(action: String) {
-        if (DEBUG) Log.d(TAG, "handleAction: $action")
-        when (action) {
-            Intent.ACTION_SCREEN_ON -> {
-                if (isDozing) {
-                    isDozing = false
-                    workerHandler.removeCallbacks(restoreRunnable)
+    private fun getDisplayState(): Int =
+        displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_UNKNOWN
+
+    private fun isDozingState(state: Int): Boolean =
+        state == Display.STATE_DOZE || state == Display.STATE_DOZE_SUSPEND
+
+    private fun updateDisplayState() {
+        val state = getDisplayState()
+        if (state == lastDisplayState) return
+        val prevState = lastDisplayState
+        lastDisplayState = state
+        val nowDozing = isDozingState(state)
+        if (DEBUG) Log.d(TAG, "display state $prevState -> $state (dozing=$nowDozing)")
+
+        workerHandler.removeCallbacks(restoreRunnable)
+        when {
+            nowDozing -> {
+                if (!isDozing) {
+                    isDozing = true
+                    if (DEBUG) Log.d(TAG, "Entered doze, setting color mode to STANDARD")
+                    ColorMode.STANDARD.setCurrent()
+                }
+            }
+            state == Display.STATE_ON -> {
+                isDozing = false
+                if (prevState == Display.STATE_UNKNOWN) {
+                    setCurrentColorMode()
+                    DisplayFeatureController.applyTrueTone(this)
+                } else {
                     workerHandler.postDelayed(restoreRunnable, AOD_RESTORE_DELAY_MS)
                 }
             }
-            Intent.ACTION_SCREEN_OFF -> {
-                if (!ambientConfig.alwaysOnEnabled(UserHandle.USER_CURRENT)) {
-                    if (DEBUG) Log.d(TAG, "AOD is not enabled")
-                    isDozing = false
-                    return
-                }
-
-                isDozing = true
-                workerHandler.removeCallbacks(restoreRunnable)
-                if (DEBUG) Log.d(TAG, "Entered AOD, set color mode to standard")
-                ColorMode.STANDARD.setCurrent()
+            else -> {
+                isDozing = false
             }
-            DisplayFeatureController.ACTION_CONFIG_CHANGED -> {
-                if (!isDozing) {
+        }
+    }
+
+    private fun handleAction(action: String) {
+        if (DEBUG) Log.d(TAG, "handleAction: $action")
+        when (action) {
+            DisplayFeatureController.ACTION_TRUE_TONE_CHANGED -> {
+                if (!isDozing && getDisplayState() == Display.STATE_ON) {
+                    DisplayFeatureController.applyTrueTone(this)
+                }
+            }
+            Intent.ACTION_USER_SWITCHED -> {
+                if (!isDozing && getDisplayState() == Display.STATE_ON) {
+                    setCurrentColorMode()
                     DisplayFeatureController.applyTrueTone(this)
                 }
             }
         }
     }
 
-    private val restoreRunnable = Runnable {
-        if (DEBUG) Log.d(TAG, "Was in AOD, restoring color mode and True Tone")
-        setCurrentColorMode()
-        DisplayFeatureController.applyTrueTone(this)
-    }
-
     private fun setCurrentColorMode() {
         if (isDozing) {
-            if (DEBUG) Log.d(TAG, "setCurrentColorMode: skip in AOD")
+            if (DEBUG) Log.d(TAG, "setCurrentColorMode: skip in doze")
             return
         }
         val colorMode =
@@ -178,7 +216,8 @@ class ColorService : Service() {
         private val DEBUG = Log.isLoggable(TAG, Log.DEBUG)
         private const val AOD_RESTORE_DELAY_MS = 100L
 
-        private val DEFAULT_COLOR_MODE = SystemProperties.getInt("persist.sys.sf.native_mode", 257)
+        private val DEFAULT_COLOR_MODE =
+            SystemProperties.getInt("persist.sys.sf.native_mode", ColorMode.STANDARD.id)
 
         fun startService(context: Context) {
             context.startServiceAsUser(

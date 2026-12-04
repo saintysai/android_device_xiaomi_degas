@@ -7,6 +7,7 @@ package com.xiaomi.settings.thermal
 
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.xiaomi.settings.R
 import com.xiaomi.settings.thermal.ThermalController.ThermalProfile
 
 class ThermalTileService : TileService() {
@@ -34,17 +35,26 @@ class ThermalTileService : TileService() {
         val tile = qsTile ?: return
         if (!ThermalController.isSupported()) {
             tile.state = Tile.STATE_UNAVAILABLE
+            tile.subtitle = null
             tile.updateTile()
             return
         }
-        val profile = ThermalController.getSelectedProfile(this)
-        tile.state =
-            when (profile) {
-                ThermalProfile.GAMING,
-                ThermalProfile.PERFORMANCE -> Tile.STATE_ACTIVE
-                else -> Tile.STATE_INACTIVE
-            }
-        tile.subtitle = getString(profile.labelRes)
+        val chargingOverride =
+            ThermalController.isSmartChargingThermalEnabled(this) &&
+                ThermalController.isActivelyCharging(this)
+        if (chargingOverride) {
+            tile.state = Tile.STATE_ACTIVE
+            tile.subtitle = getString(R.string.thermal_tile_charging_override)
+        } else {
+            val profile = ThermalController.getSelectedProfile(this)
+            tile.state =
+                if (profile == ThermalController.DEFAULT_BASELINE_PROFILE) {
+                    Tile.STATE_INACTIVE
+                } else {
+                    Tile.STATE_ACTIVE
+                }
+            tile.subtitle = getString(profile.labelRes)
+        }
         tile.updateTile()
     }
 }

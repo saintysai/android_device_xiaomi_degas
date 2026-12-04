@@ -7,12 +7,12 @@ package com.xiaomi.settings.display
 
 import android.content.Context
 import android.content.Intent
+import com.xiaomi.settings.PartsPrefs
 
 object AodBrightnessController {
-    private const val PREFS_NAME = "xiaomi_parts_prefs"
     private const val KEY_AOD_BRIGHTNESS = "aod_brightness_mode"
 
-    const val ACTION_AOD_CONFIG_CHANGED = "com.xiaomi.settings.display.CONFIG_CHANGED"
+    const val ACTION_AOD_CONFIG_CHANGED = "com.xiaomi.settings.display.AOD_CONFIG_CHANGED"
 
     enum class Mode(val prefValue: String) {
         AUTO("auto"),
@@ -25,15 +25,12 @@ object AodBrightnessController {
         }
     }
 
-    private fun prefs(context: Context) =
-        context.createDeviceProtectedStorageContext()
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
     fun getMode(context: Context): Mode =
-        Mode.fromPrefValue(prefs(context).getString(KEY_AOD_BRIGHTNESS, null))
+        Mode.fromPrefValue(PartsPrefs.main(context).getString(KEY_AOD_BRIGHTNESS, null))
 
     fun setMode(context: Context, mode: Mode) {
-        prefs(context).edit().putString(KEY_AOD_BRIGHTNESS, mode.prefValue).apply()
+        PartsPrefs.main(context).edit().putString(KEY_AOD_BRIGHTNESS, mode.prefValue).apply()
+        AodService.startService(context)
         context.sendBroadcast(Intent(ACTION_AOD_CONFIG_CHANGED).setPackage(context.packageName))
     }
 }

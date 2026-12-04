@@ -17,22 +17,32 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.round
 import kotlin.math.sin
 
-class SpeakerCleaner(private val context: Context) {
+class SpeakerCleaner(context: Context) {
     enum class StartResult {
         STARTED,
         ALREADY_RUNNING,
         BLOCKED_BY_HEADSET,
     }
 
+    private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val running = AtomicBoolean(false)
     private val cancelRequested = AtomicBoolean(false)
+    private val sessionId = AtomicLong(0L)
+
+    private val trackLock = Any()
+    private var activeTrack: AudioTrack? = null
+
+    private val restoreLock = Any()
+    private var pendingRestoreCallback: AudioDeviceCallback? = null
+    private var pendingRestoreVolume: Int = -1
+
     @Volatile private var workerThread: Thread? = null
-    @Volatile private var activeTrack: AudioTrack? = null
 
     val isRunning: Boolean
         get() = running.get()
@@ -41,12 +51,16 @@ class SpeakerCleaner(private val context: Context) {
         onTick: (remainingSeconds: Int) -> Unit,
         onComplete: () -> Unit,
     ): StartResult {
-        val audioManager = context.getSystemService(AudioManager::class.java)
+        val audioManager = appContext.getSystemService(AudioManager::class.java)
         if (audioManager != null && hasExternalHeadset(audioManager)) {
             return StartResult.BLOCKED_BY_HEADSET
         }
         if (!running.compareAndSet(false, true)) return StartResult.ALREADY_RUNNING
         cancelRequested.set(false)
+        val sid = sessionId.incrementAndGet()
+
+        val deferredPrevVolume =
+            if (audioManager != null) cancelPendingRestore(audioManager) else -1
 
         val thread =
             Thread(
@@ -63,29 +77,74 @@ class SpeakerCleaner(private val context: Context) {
                     val focusRequest =
                         AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                             .setAudioAttributes(attributes)
-                            .setOnAudioFocusChangeListener {}
+                            .setOnAudioFocusChangeListener(
+                                { focusChange ->
+                                    when (focusChange) {
+                                        AudioManager.AUDIOFOCUS_LOSS,
+                                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                                            Log.i(
+                                                TAG,
+                                                "Audio focus lost ($focusChange); stopping speaker cleaner",
+                                            )
+                                            stop()
+                                        }
+                                    }
+                                },
+                                mainHandler,
+                            )
                             .build()
-                    val previousVolume =
-                        audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: -1
+
+                    var previousVolume = -1
+                    var volumeRaised = false
                     var focusGranted = false
-                    var track: AudioTrack? = null
+                    var deviceCallbackRegistered = false
+                    var localTrack: AudioTrack? = null
+
                     val deviceCallback =
                         object : AudioDeviceCallback() {
-                            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-                                if (addedDevices.any { it.isSink && it.type in EXTERNAL_HEADSET_TYPES }) {
-                                    Log.i(TAG, "External headset connected; stopping speaker cleaner")
+                            override fun onAudioDevicesAdded(
+                                addedDevices: Array<out AudioDeviceInfo>
+                            ) {
+                                if (
+                                    addedDevices.any {
+                                        it.isSink && it.type in EXTERNAL_HEADSET_TYPES
+                                    }
+                                ) {
+                                    Log.i(
+                                        TAG,
+                                        "External audio device connected; stopping speaker cleaner",
+                                    )
                                     stop()
                                 }
                             }
                         }
+
                     try {
                         if (audioManager != null) {
                             audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+                            deviceCallbackRegistered = true
+
+                            if (cancelRequested.get() || hasExternalHeadset(audioManager)) {
+                                return@Thread
+                            }
+
                             focusGranted =
                                 audioManager.requestAudioFocus(focusRequest) ==
                                     AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                            if (cancelRequested.get() || hasExternalHeadset(audioManager)) {
+                                return@Thread
+                            }
+
+                            previousVolume =
+                                if (deferredPrevVolume >= 0) {
+                                    deferredPrevVolume
+                                } else {
+                                    audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                }
                             val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxVol, 0)
+                            volumeRaised = true
                         }
 
                         val chunkPcm = buildToneChunk()
@@ -97,7 +156,7 @@ class SpeakerCleaner(private val context: Context) {
                             )
                         val bufferBytes = maxOf(minBuf, chunkPcm.size * 2)
 
-                        track =
+                        val builtTrack =
                             AudioTrack.Builder()
                                 .setAudioAttributes(attributes)
                                 .setAudioFormat(
@@ -110,21 +169,38 @@ class SpeakerCleaner(private val context: Context) {
                                 .setBufferSizeInBytes(bufferBytes)
                                 .setTransferMode(AudioTrack.MODE_STREAM)
                                 .build()
-                        if (builtinSpeaker != null) {
-                            track.setPreferredDevice(builtinSpeaker)
-                        }
-                        activeTrack = track
-                        if (cancelRequested.get()) return@Thread
+                        localTrack = builtTrack
 
-                        track.play()
+                        if (builtTrack.state != AudioTrack.STATE_INITIALIZED) {
+                            Log.e(TAG, "AudioTrack failed to initialize (state=${builtTrack.state})")
+                            return@Thread
+                        }
+                        if (builtinSpeaker != null) {
+                            builtTrack.setPreferredDevice(builtinSpeaker)
+                        }
+
+                        synchronized(trackLock) {
+                            if (cancelRequested.get()) return@Thread
+                            activeTrack = builtTrack
+                        }
+
+                        if (audioManager != null && hasExternalHeadset(audioManager)) {
+                            return@Thread
+                        }
+
+                        builtTrack.play()
 
                         for (sec in DURATION_SECONDS downTo 1) {
                             if (cancelRequested.get()) break
-                            mainHandler.post { onTick(sec) }
+                            mainHandler.post {
+                                if (sessionId.get() == sid && running.get()) {
+                                    onTick(sec)
+                                }
+                            }
                             for (chunk in 0 until CHUNKS_PER_SECOND) {
                                 if (cancelRequested.get()) break
                                 val written =
-                                    track.write(
+                                    builtTrack.write(
                                         chunkPcm,
                                         0,
                                         chunkPcm.size,
@@ -144,23 +220,36 @@ class SpeakerCleaner(private val context: Context) {
                             Log.e(TAG, "Speaker cleaning failed", e)
                         }
                     } finally {
-                        activeTrack = null
-                        runCatching {
-                            track?.pause()
-                            track?.flush()
-                            track?.stop()
-                            track?.release()
+                        val trackToRelease =
+                            synchronized(trackLock) {
+                                val t = activeTrack ?: localTrack
+                                activeTrack = null
+                                t
+                            }
+                        if (trackToRelease != null) {
+                            try {
+                                if (
+                                    trackToRelease.state == AudioTrack.STATE_INITIALIZED &&
+                                        trackToRelease.playState == AudioTrack.PLAYSTATE_PLAYING
+                                ) {
+                                    runCatching {
+                                        trackToRelease.pause()
+                                        trackToRelease.flush()
+                                        trackToRelease.stop()
+                                    }
+                                }
+                            } finally {
+                                runCatching { trackToRelease.release() }
+                            }
                         }
                         if (audioManager != null) {
-                            runCatching { audioManager.unregisterAudioDeviceCallback(deviceCallback) }
-                            if (previousVolume >= 0) {
+                            if (deviceCallbackRegistered) {
                                 runCatching {
-                                    audioManager.setStreamVolume(
-                                        AudioManager.STREAM_MUSIC,
-                                        previousVolume,
-                                        0,
-                                    )
+                                    audioManager.unregisterAudioDeviceCallback(deviceCallback)
                                 }
+                            }
+                            if (volumeRaised && previousVolume >= 0) {
+                                restoreSpeakerVolumeSafely(audioManager, previousVolume)
                             }
                             if (focusGranted) {
                                 runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
@@ -168,7 +257,11 @@ class SpeakerCleaner(private val context: Context) {
                         }
                         workerThread = null
                         running.set(false)
-                        mainHandler.post { onComplete() }
+                        mainHandler.post {
+                            if (sessionId.get() == sid) {
+                                onComplete()
+                            }
+                        }
                     }
                 },
                 TAG,
@@ -180,18 +273,91 @@ class SpeakerCleaner(private val context: Context) {
 
     fun stop() {
         cancelRequested.set(true)
-        val track = activeTrack
-        runCatching {
-            track?.pause()
-            track?.flush()
-            track?.stop()
+        synchronized(trackLock) {
+            activeTrack?.let { track ->
+                runCatching {
+                    if (
+                        track.state == AudioTrack.STATE_INITIALIZED &&
+                            track.playState == AudioTrack.PLAYSTATE_PLAYING
+                    ) {
+                        track.pause()
+                        track.flush()
+                        track.stop()
+                    }
+                }
+            }
         }
         workerThread?.interrupt()
     }
 
+    private fun restoreSpeakerVolumeSafely(audioManager: AudioManager, speakerVolume: Int) {
+        if (!hasExternalHeadset(audioManager)) {
+            runCatching {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, speakerVolume, 0)
+            }
+            return
+        }
+        Log.i(TAG, "External audio device active on teardown; deferring speaker volume restore")
+        scheduleDeferredSpeakerRestore(audioManager, speakerVolume)
+    }
+
+    private fun scheduleDeferredSpeakerRestore(audioManager: AudioManager, speakerVolume: Int) {
+        synchronized(restoreLock) {
+            pendingRestoreCallback?.let { old ->
+                runCatching { audioManager.unregisterAudioDeviceCallback(old) }
+                pendingRestoreCallback = null
+            }
+            pendingRestoreVolume = speakerVolume
+            val callback =
+                object : AudioDeviceCallback() {
+                    override fun onAudioDevicesRemoved(
+                        removedDevices: Array<out AudioDeviceInfo>
+                    ) {
+                        if (hasExternalHeadset(audioManager)) return
+                        val volToRestore =
+                            synchronized(restoreLock) {
+                                if (pendingRestoreCallback !== this) return
+                                pendingRestoreCallback = null
+                                val vol = pendingRestoreVolume
+                                pendingRestoreVolume = -1
+                                vol
+                            }
+                        runCatching { audioManager.unregisterAudioDeviceCallback(this) }
+                        if (volToRestore >= 0 && !running.get()) {
+                            Log.i(TAG, "Restoring deferred speaker volume=$volToRestore")
+                            runCatching {
+                                audioManager.setStreamVolume(
+                                    AudioManager.STREAM_MUSIC,
+                                    volToRestore,
+                                    0,
+                                )
+                            }
+                        }
+                    }
+                }
+            pendingRestoreCallback = callback
+            runCatching { audioManager.registerAudioDeviceCallback(callback, mainHandler) }
+                .onFailure {
+                    pendingRestoreCallback = null
+                    pendingRestoreVolume = -1
+                }
+        }
+    }
+
+    private fun cancelPendingRestore(audioManager: AudioManager): Int =
+        synchronized(restoreLock) {
+            pendingRestoreCallback?.let { cb ->
+                runCatching { audioManager.unregisterAudioDeviceCallback(cb) }
+                pendingRestoreCallback = null
+            }
+            val saved = pendingRestoreVolume
+            pendingRestoreVolume = -1
+            saved
+        }
+
     private fun hasExternalHeadset(audioManager: AudioManager): Boolean =
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-            it.type in EXTERNAL_HEADSET_TYPES
+            it.isSink && it.type in EXTERNAL_HEADSET_TYPES
         }
 
     private fun buildToneChunk(): ShortArray {
@@ -220,10 +386,18 @@ class SpeakerCleaner(private val context: Context) {
             setOf(
                 AudioDeviceInfo.TYPE_WIRED_HEADSET,
                 AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_USB_DEVICE,
                 AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
                 AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
                 AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_BLE_SPEAKER,
+                AudioDeviceInfo.TYPE_BLE_BROADCAST,
                 AudioDeviceInfo.TYPE_HEARING_AID,
+                AudioDeviceInfo.TYPE_AUX_LINE,
+                AudioDeviceInfo.TYPE_HDMI,
+                AudioDeviceInfo.TYPE_LINE_ANALOG,
+                AudioDeviceInfo.TYPE_LINE_DIGITAL,
             )
     }
 }

@@ -12,7 +12,6 @@
     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_SURFACE_FLINGER" />
-    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS" />
@@ -22,10 +21,13 @@
     <uses-permission android:name="android.permission.MODIFY_PHONE_STATE" />
     <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
-    <protected-broadcast android:name="com.xiaomi.settings.display.CONFIG_CHANGED" />
+    <protected-broadcast android:name="com.xiaomi.settings.display.AOD_CONFIG_CHANGED" />
+    <protected-broadcast android:name="com.xiaomi.settings.display.TRUE_TONE_CHANGED" />
     <protected-broadcast android:name="com.xiaomi.settings.thermal.CONFIG_CHANGED" />
-    <protected-broadcast android:name="com.xiaomi.settings.touch.CONFIG_CHANGED" />
+    <protected-broadcast android:name="com.xiaomi.settings.touch.POLLING_CHANGED" />
+    <protected-broadcast android:name="com.xiaomi.settings.touch.TUNING_CHANGED" />
     <protected-broadcast android:name="com.xiaomi.settings.touch.RESET_DEFAULTS" />
 
     <application
@@ -37,7 +39,7 @@
 
         <receiver
             android:name=".BootCompletedReceiver"
-            android:exported="true"
+            android:exported="false"
             android:permission="android.permission.RECEIVE_BOOT_COMPLETED">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -48,7 +50,6 @@
 
         <activity
             android:name=".XiaomiSettingsActivity"
-            android:configChanges="orientation|screenSize"
             android:exported="true"
             android:label="@string/xiaomi_settings_title">
             <intent-filter>
@@ -67,45 +68,33 @@
 
         <activity
             android:name=".thermal.PerAppThermalActivity"
-            android:configChanges="orientation|screenSize"
             android:exported="false"
             android:label="@string/per_app_thermal_title" />
 
         <activity
             android:name=".touch.TouchTuningActivity"
-            android:configChanges="orientation|screenSize"
             android:exported="false"
             android:label="@string/touch_tuning_title" />
 
         <service
             android:name=".display.ColorService"
-            android:exported="false"
-            android:permission="ColorService">
-        </service>
+            android:exported="false" />
 
         <service
             android:name=".display.AodService"
-            android:exported="false"
-            android:permission="AodService">
-        </service>
+            android:exported="false" />
 
         <service
             android:name=".telephony.ImsHealService"
-            android:exported="false"
-            android:permission="ImsHealService">
-        </service>
+            android:exported="false" />
 
         <service
             android:name=".thermal.ThermalService"
-            android:exported="false"
-            android:permission="ThermalService">
-        </service>
+            android:exported="false" />
 
         <service
             android:name=".touch.TouchGestureService"
-            android:exported="false"
-            android:permission="TouchGestureService">
-        </service>
+            android:exported="false" />
 
         <service
             android:name=".touch.TouchPollingTileService"
@@ -142,4 +131,3 @@
         </service>
     </application>
 </manifest>
-

@@ -9,7 +9,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
-import android.provider.Settings
 import android.util.Log
 import android.view.Display
 import android.view.Display.HdrCapabilities
@@ -31,20 +30,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
     private fun onBootCompleted(context: Context) {
         ImsHealService.startService(context)
         TouchGestureService.startService(context)
-        runCatching {
-            val cr = context.contentResolver
-            if (Settings.Secure.getString(cr, "search_all_entrypoints_enabled") == null) {
-                val onByDefault =
-                    context.resources.getBoolean(
-                        com.android.internal.R.bool.config_searchAllEntrypointsEnabledDefault
-                    )
-                Settings.Secure.putInt(
-                    cr,
-                    "search_all_entrypoints_enabled",
-                    if (onByDefault) 1 else 0,
-                )
-            }
-        }
+        AodService.startService(context)
+        ThermalService.onBootCompleted(context)
     }
 
     private fun onLockedBootCompleted(context: Context) {
@@ -53,15 +40,17 @@ class BootCompletedReceiver : BroadcastReceiver() {
         ThermalService.startService(context)
         TouchGestureService.startService(context)
 
-        context.getSystemService(DisplayManager::class.java)?.overrideHdrTypes(
-            Display.DEFAULT_DISPLAY,
-            intArrayOf(
-                HdrCapabilities.HDR_TYPE_DOLBY_VISION,
-                HdrCapabilities.HDR_TYPE_HDR10,
-                HdrCapabilities.HDR_TYPE_HLG,
-                HdrCapabilities.HDR_TYPE_HDR10_PLUS,
-            ),
-        )
+        runCatching {
+            context.getSystemService(DisplayManager::class.java)?.overrideHdrTypes(
+                Display.DEFAULT_DISPLAY,
+                intArrayOf(
+                    HdrCapabilities.HDR_TYPE_DOLBY_VISION,
+                    HdrCapabilities.HDR_TYPE_HDR10,
+                    HdrCapabilities.HDR_TYPE_HLG,
+                    HdrCapabilities.HDR_TYPE_HDR10_PLUS,
+                ),
+            )
+        }.onFailure { e -> Log.w(TAG, "overrideHdrTypes failed", e) }
     }
 
     companion object {

@@ -3,7 +3,7 @@
      SPDX-FileCopyrightText: The LineageOS Project
      SPDX-License-Identifier: Apache-2.0
 -->
-<resources>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="app_name">Xiaomi Parts</string>
     <string name="xiaomi_settings_title">Xiaomi 14T settings</string>
     <string name="xiaomi_settings_summary">Display, thermal profiles, touch tuning, speaker cleaner</string>
@@ -11,14 +11,15 @@
     <string name="display_category_title">Display</string>
     <string name="aod_brightness_title">Always-on display brightness</string>
     <string name="aod_brightness_auto">Automatic</string>
-    <string name="aod_brightness_high">High (60 nit)</string>
-    <string name="aod_brightness_low">Low (5 nit)</string>
+    <string name="aod_brightness_high">High (60 nits)</string>
+    <string name="aod_brightness_low">Low (5 nits)</string>
     <string name="true_tone_title">True Tone</string>
     <string name="true_tone_summary">Adapt display color temperature to ambient lighting</string>
 
     <string name="thermal_category_title">Thermal</string>
     <string name="thermal_profile_title">Thermal profile</string>
     <string name="thermal_tile_label">Thermal profile</string>
+    <string name="thermal_tile_charging_override">Balanced (charging)</string>
     <string name="thermal_profile_follow_global">Global</string>
     <string name="thermal_profile_default">Default</string>
     <string name="thermal_profile_balanced">Balanced</string>
@@ -29,17 +30,17 @@
     <string name="thermal_profile_navigation">Navigation</string>
     <string name="thermal_profile_power_saver">Power saver</string>
     <string name="smart_charging_thermal_title">Adaptive charging thermal</string>
-    <string name="smart_charging_thermal_summary">Use stock charging thermal profiles while plugged in (screen off / on) and restore the selected profile when unplugged</string>
+    <string name="smart_charging_thermal_summary">Use stock charging thermal profiles while actively charging (screen off / on) and restore the selected profile when charging stops</string>
 
     <string name="per_app_thermal_title">Per-app thermal profiles</string>
     <string name="per_app_thermal_summary_off">Off</string>
     <string name="per_app_thermal_summary_none">On, no apps customized</string>
     <plurals name="per_app_thermal_summary_count">
-        <item quantity="one">%1$d app customized</item>
-        <item quantity="other">%1$d apps customized</item>
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> app customized</item>
+        <item quantity="other"><xliff:g id="count" example="3">%1$d</xliff:g> apps customized</item>
     </plurals>
     <string name="per_app_thermal_enable_title">Enable per-app profiles</string>
-    <string name="per_app_thermal_enable_summary">Switch mi_thermald scenario automatically when a customized app is in the foreground</string>
+    <string name="per_app_thermal_enable_summary">Switch thermal profile automatically when a customized app is in the foreground</string>
     <string name="per_app_thermal_search_hint">Search apps</string>
     <string name="per_app_thermal_show_system">Show system apps</string>
     <string name="per_app_thermal_reset_all">Reset all</string>
@@ -74,8 +75,8 @@
     <string name="audio_category_title">Audio</string>
     <string name="clear_speaker_title">Clear speaker</string>
     <string name="clear_speaker_summary">Play a 30-second low-frequency tone at full volume to shake dust or moisture out of the speaker grille</string>
-    <string name="clear_speaker_running_summary">Cleaning speaker (%1$d s left) - tap to stop</string>
-    <string name="clear_speaker_headset_blocked">Disconnect headphones before clearing speaker</string>
+    <string name="clear_speaker_running_summary">Cleaning speaker (<xliff:g id="seconds" example="15">%1$d</xliff:g> s left) &#8212; tap to stop</string>
+    <string name="clear_speaker_headset_blocked">Disconnect external audio devices before clearing speaker</string>
 
-    <string name="xiaomi_settings_footer">Thermal profiles update mi_thermald through /sys/class/thermal/thermal_message/sconfig while keeping factory thermal protection active.</string>
+    <string name="xiaomi_settings_footer">Thermal profiles tune the device thermal manager while keeping factory hardware thermal protection active.</string>
 </resources>
