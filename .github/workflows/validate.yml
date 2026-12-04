@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: The LineageOS Project
+# SPDX-License-Identifier: Apache-2.0
+
+name: Validate Device Tree
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: 12-Stage Tree Validator & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run validator unit & regression test suite
+        run: python3 -m unittest discover -s tools/tests -v
+
+      - name: Run 12-stage offline tree validator (strict + official)
+        run: python3 tools/validate-tree.py --strict --official --github-annotations
