@@ -57,6 +57,8 @@ constexpr std::array<int32_t, 2> kVendorFodEnableCodes = {21, 22};
 
 constexpr size_t kMaxDispEventLength = 4096;
 constexpr int kMaxDispEventFailures = 10;
+constexpr int kFallbackPollTimeoutMs = 250;
+constexpr short kPollErrorMask = POLLERR | POLLHUP | POLLNVAL;
 
 constexpr auto kFodArmDelay = std::chrono::milliseconds(80);
 constexpr auto kFodStuckWatchdog = std::chrono::milliseconds(2500);
@@ -80,6 +82,14 @@ constexpr bool isStaleFdErrno(int err) {
     return err == EBADF || err == ENODEV || err == EIO;
 }
 
+constexpr int32_t decodeFodTargetBrightness(uint8_t flags) {
+    if ((flags & LOCAL_HBM_UI_READY) == 0) {
+        return kTargetBrightnessOff;
+    }
+    return (flags & FOD_LOW_BRIGHTNESS_CAPTURE) != 0 ? kTargetBrightness110Nit
+                                                     : kTargetBrightness1000Nit;
+}
+
 struct ParsedDispEvent {
     disp_event base{};
     std::vector<uint8_t> data;
@@ -93,6 +103,14 @@ ssize_t readNoIntr(int fd, void* buf, size_t count) {
     return rc;
 }
 
+int pollNoIntr(pollfd* fds, nfds_t nfds, int timeoutMs) {
+    int rc;
+    do {
+        rc = poll(fds, nfds, timeoutMs);
+    } while (rc < 0 && errno == EINTR);
+    return rc;
+}
+
 template <typename Arg>
 int ioctlNoIntr(int fd, unsigned int request, Arg arg) {
     int rc;
@@ -101,6 +119,61 @@ int ioctlNoIntr(int fd, unsigned int request, Arg arg) {
     } while (rc < 0 && errno == EINTR);
     return rc;
 }
+
+class ScopedDispEventSubscription {
+  public:
+    ScopedDispEventSubscription() = default;
+    ~ScopedDispEventSubscription() {
+        if (mRegistered && mFd.get() >= 0) {
+            (void)ioctlNoIntr(mFd.get(), MI_DISP_IOCTL_DEREGISTER_EVENT, &mReq);
+        }
+    }
+
+    ScopedDispEventSubscription(const ScopedDispEventSubscription&) = delete;
+    ScopedDispEventSubscription& operator=(const ScopedDispEventSubscription&) = delete;
+    ScopedDispEventSubscription(ScopedDispEventSubscription&& other) noexcept
+        : mFd(std::move(other.mFd)), mReq(other.mReq), mRegistered(other.mRegistered) {
+        other.mRegistered = false;
+    }
+    ScopedDispEventSubscription& operator=(ScopedDispEventSubscription&& other) noexcept {
+        if (this != &other) {
+            if (mRegistered && mFd.get() >= 0) {
+                (void)ioctlNoIntr(mFd.get(), MI_DISP_IOCTL_DEREGISTER_EVENT, &mReq);
+            }
+            mFd = std::move(other.mFd);
+            mReq = other.mReq;
+            mRegistered = other.mRegistered;
+            other.mRegistered = false;
+        }
+        return *this;
+    }
+
+    static std::optional<ScopedDispEventSubscription> openAndRegister(uint32_t eventType) {
+        ScopedDispEventSubscription sub;
+        sub.mFd.reset(open(kDispFeaturePath, O_RDWR | O_CLOEXEC));
+        if (sub.mFd.get() < 0) {
+            PLOG(ERROR) << "failed to open " << kDispFeaturePath;
+            return std::nullopt;
+        }
+        sub.mReq = {
+                .base = kDisplayBasePrimary,
+                .type = eventType,
+        };
+        if (ioctlNoIntr(sub.mFd.get(), MI_DISP_IOCTL_REGISTER_EVENT, &sub.mReq) < 0) {
+            PLOG(ERROR) << "failed to register display event type " << eventType;
+            return std::nullopt;
+        }
+        sub.mRegistered = true;
+        return sub;
+    }
+
+    int fd() const { return mFd.get(); }
+
+  private:
+    android::base::unique_fd mFd;
+    disp_event_req mReq{};
+    bool mRegistered{false};
+};
 
 void signalEventFd(int fd) {
     if (fd < 0) {
@@ -283,50 +356,77 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
         }
     }
 
-    void eventLoop(int wakeupFd) {
-        android::base::unique_fd fd(open(kDispFeaturePath, O_RDWR | O_CLOEXEC));
-        if (fd.get() < 0) {
-            PLOG(ERROR) << "failed to open " << kDispFeaturePath;
-            markEventThreadBroken();
-            return;
+    bool isStopping() {
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        return mStopping;
+    }
+
+    bool dispatchDispEvent(const ParsedDispEvent& event) {
+        if (event.base.type != MI_DISP_EVENT_FOD) {
+            LOG(ERROR) << "unexpected display event: " << event.base.type;
+            return true;
         }
 
-        disp_event_req displayEventRequest = {
-                .base = kDisplayBasePrimary,
-                .type = MI_DISP_EVENT_FOD,
-        };
-        if (ioctlNoIntr(fd.get(), MI_DISP_IOCTL_REGISTER_EVENT, &displayEventRequest) < 0) {
-            PLOG(ERROR) << "failed to register FOD display event";
+        if (event.data.empty()) {
+            LOG(ERROR) << "display FOD event missing payload";
+            return true;
+        }
+
+        const uint8_t value = event.data[0];
+        LOG(DEBUG) << "received data: " << std::bitset<8>(value);
+
+        const bool localHbmUiReady = (value & LOCAL_HBM_UI_READY) != 0;
+        const int32_t targetBrightness = decodeFodTargetBrightness(value);
+
+        std::lock_guard<std::mutex> lock(mStateMutex);
+        if (mStopping) {
+            return false;
+        }
+        if (localHbmUiReady) {
+            mArmDeadline.reset();
+            mFallbackNitSent = true;
+        }
+        sendExtCmdLocked(kCommandNit, targetBrightness);
+        return true;
+    }
+
+    void eventLoop(int wakeupFd) {
+        auto subscription = ScopedDispEventSubscription::openAndRegister(MI_DISP_EVENT_FOD);
+        if (!subscription) {
             markEventThreadBroken();
             return;
         }
 
         pollfd pfds[2] = {
-                {.fd = fd.get(), .events = POLLIN, .revents = 0},
+                {.fd = subscription->fd(), .events = POLLIN, .revents = 0},
                 {.fd = wakeupFd, .events = POLLIN, .revents = 0},
         };
         const nfds_t nfds = (wakeupFd >= 0) ? 2 : 1;
+        const int pollTimeoutMs = (wakeupFd >= 0) ? -1 : kFallbackPollTimeoutMs;
 
         int failures = 0;
         while (true) {
             pfds[0].revents = 0;
             pfds[1].revents = 0;
-            const int rc = poll(pfds, nfds, -1);
+            const int rc = pollNoIntr(pfds, nfds, pollTimeoutMs);
             if (rc < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
                 PLOG(ERROR) << "failed to poll " << kDispFeaturePath
                             << ", giving up (fallback NIT in use)";
                 markEventThreadBroken();
                 return;
             }
+            if (rc == 0) {
+                if (isStopping()) {
+                    return;
+                }
+                continue;
+            }
 
-            if (nfds == 2 && (pfds[1].revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL))) {
+            if (nfds == 2 && (pfds[1].revents & (POLLIN | kPollErrorMask))) {
                 return;
             }
 
-            if (pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            if (pfds[0].revents & kPollErrorMask) {
                 LOG(ERROR) << "disp event fd in error state, revents: 0x" << std::hex
                            << static_cast<unsigned int>(pfds[0].revents) << std::dec
                            << ", giving up (fallback NIT in use)";
@@ -338,7 +438,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
                 continue;
             }
 
-            const auto event = parseDispEvent(fd.get());
+            const auto event = parseDispEvent(subscription->fd());
             if (!event) {
                 if (++failures >= kMaxDispEventFailures) {
                     LOG(ERROR) << "too many malformed disp events, giving up (fallback NIT in use)";
@@ -349,50 +449,29 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
             }
             failures = 0;
 
-            if (event->base.type != MI_DISP_EVENT_FOD) {
-                LOG(ERROR) << "unexpected display event: " << event->base.type;
-                continue;
-            }
-
-            if (event->data.empty()) {
-                LOG(ERROR) << "display FOD event missing payload";
-                continue;
-            }
-
-            const uint8_t value = event->data[0];
-            LOG(DEBUG) << "received data: " << std::bitset<8>(value);
-
-            const bool localHbmUiReady = (value & LOCAL_HBM_UI_READY) != 0;
-            const bool requestLowBrightnessCapture = (value & FOD_LOW_BRIGHTNESS_CAPTURE) != 0;
-            const int32_t targetBrightness =
-                    localHbmUiReady ? (requestLowBrightnessCapture ? kTargetBrightness110Nit
-                                                                   : kTargetBrightness1000Nit)
-                                    : kTargetBrightnessOff;
-
-            std::lock_guard<std::mutex> lock(mStateMutex);
-            if (mStopping) {
+            if (!dispatchDispEvent(*event)) {
                 return;
             }
-            if (localHbmUiReady) {
-                mArmDeadline.reset();
-                mFallbackNitSent = true;
-            }
-            sendExtCmdLocked(kCommandNit, targetBrightness);
         }
+    }
+
+    std::optional<Clock::time_point> nextTimerDeadlineLocked() const {
+        std::optional<Clock::time_point> nextDeadline;
+        auto consider = [&](const std::optional<Clock::time_point>& tp) {
+            if (tp && (!nextDeadline || *tp < *nextDeadline)) {
+                nextDeadline = tp;
+            }
+        };
+        consider(mArmDeadline);
+        consider(mWatchdogDeadline);
+        consider(mReassertDeadline);
+        return nextDeadline;
     }
 
     void timerLoop() {
         std::unique_lock<std::mutex> lock(mStateMutex);
         while (!mStopping) {
-            std::optional<Clock::time_point> nextDeadline;
-            auto consider = [&](const std::optional<Clock::time_point>& tp) {
-                if (tp && (!nextDeadline || *tp < *nextDeadline)) {
-                    nextDeadline = tp;
-                }
-            };
-            consider(mArmDeadline);
-            consider(mWatchdogDeadline);
-            consider(mReassertDeadline);
+            const auto nextDeadline = nextTimerDeadlineLocked();
 
             if (!nextDeadline) {
                 mStateCv.wait(lock, [this]() {
