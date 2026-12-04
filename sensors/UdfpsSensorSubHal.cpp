@@ -13,13 +13,18 @@
 #include <linux/input.h>
 #include <log/log.h>
 #include <poll.h>
+#include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include <utils/SystemClock.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace android {
@@ -34,41 +39,62 @@ using ::android::hardware::sensors::V1_0::SensorType;
 
 namespace {
 
-// The goodix driver reports a fingerprint press as this vendor-specific key,
-// ahead of the touch stream for the same contact. It is emitted for the sensor
-// area only, which is what makes it usable as a press signal.
-constexpr uint16_t kFodKeyCode = 0x152;
+constexpr int32_t kUdfpsHandle = 1;
+constexpr int32_t kDoubleTapHandle = 2;
 
-constexpr char kTouchDeviceName[] = "goodix_ts";
+constexpr uint16_t kFodKeyCode = 0x152;
+constexpr int kMaxSlots = 16;
+
+constexpr int64_t kMinTapDurationMs = 10;
+constexpr int64_t kMaxTapDurationMs = 260;
+constexpr int64_t kMinTapGapMs = 20;
+constexpr int64_t kMaxDoubleTapWindowMs = 500;
+constexpr int64_t kFodTapSuppressNs = 150LL * 1000LL * 1000LL;
+
+constexpr const char* kTouchDeviceNames[] = {"goodix_ts", "focaltech_ts"};
 constexpr char kInputDir[] = "/dev/input";
 
-// Centre and radius of the sensor, matching
-// persist.vendor.fingerprint.sensor_location (610|2444|105) in vendor.prop.
-// DozeSensors reads values[0]/values[1] as the screen coordinates of the press.
 constexpr float kFodCentreX = 610.0f;
 constexpr float kFodCentreY = 2444.0f;
 constexpr float kFodMajor = 105.0f;
 constexpr float kFodMinor = 105.0f;
 
-// Long enough to leave the thread idle, short enough to shut down promptly.
-constexpr int kPollTimeoutMs = 250;
+bool isTouchDevice(const char* name) {
+    for (const char* candidate : kTouchDeviceNames) {
+        if (strcmp(name, candidate) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void signalWakeupFd(int fd) {
+    if (fd < 0) {
+        return;
+    }
+    const uint64_t wake = 1;
+    ssize_t written;
+    do {
+        written = write(fd, &wake, sizeof(wake));
+    } while (written < 0 && errno == EINTR);
+    if (written < 0 && errno != EAGAIN) {
+        ALOGW("failed to signal wakeup eventfd: %s", strerror(errno));
+    }
+}
 
 }  // namespace
 
 UdfpsSensorSubHal::UdfpsSensorSubHal() {
-    // Handle is sub-HAL local; the HalProxy puts its own index in the upper byte
-    // before handing the sensor to the framework.
-    mSensorInfo.sensorHandle = 1;
+    mSensorInfo.sensorHandle = kUdfpsHandle;
     mSensorInfo.name = "UDFPS Long Press";
     mSensorInfo.vendor = "Xiaomi";
     mSensorInfo.version = 1;
     mSensorInfo.type =
             static_cast<SensorType>(static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE) + 1);
     mSensorInfo.typeAsString = "org.degas.sensor.udfps_long_press";
-    mSensorInfo.maxRange = 2048.0f;
+    mSensorInfo.maxRange = 4096.0f;
     mSensorInfo.resolution = 1.0f;
     mSensorInfo.power = 0.0f;
-    // Required values for a one-shot sensor.
     mSensorInfo.minDelay = -1;
     mSensorInfo.maxDelay = 0;
     mSensorInfo.fifoReservedEventCount = 0;
@@ -76,17 +102,46 @@ UdfpsSensorSubHal::UdfpsSensorSubHal() {
     mSensorInfo.requiredPermission = "";
     mSensorInfo.flags = static_cast<uint32_t>(SensorFlagBits::ONE_SHOT_MODE) |
                         static_cast<uint32_t>(SensorFlagBits::WAKE_UP);
+
+    mDoubleTapSensorInfo.sensorHandle = kDoubleTapHandle;
+    mDoubleTapSensorInfo.name = "AOD Double Tap";
+    mDoubleTapSensorInfo.vendor = "Xiaomi";
+    mDoubleTapSensorInfo.version = 1;
+    mDoubleTapSensorInfo.type =
+            static_cast<SensorType>(static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE) + 2);
+    mDoubleTapSensorInfo.typeAsString = "org.degas.sensor.double_tap";
+    mDoubleTapSensorInfo.maxRange = 1.0f;
+    mDoubleTapSensorInfo.resolution = 1.0f;
+    mDoubleTapSensorInfo.power = 0.0f;
+    mDoubleTapSensorInfo.minDelay = -1;
+    mDoubleTapSensorInfo.maxDelay = 0;
+    mDoubleTapSensorInfo.fifoReservedEventCount = 0;
+    mDoubleTapSensorInfo.fifoMaxEventCount = 0;
+    mDoubleTapSensorInfo.requiredPermission = "";
+    mDoubleTapSensorInfo.flags = static_cast<uint32_t>(SensorFlagBits::ONE_SHOT_MODE) |
+                                 static_cast<uint32_t>(SensorFlagBits::WAKE_UP);
 }
 
 UdfpsSensorSubHal::~UdfpsSensorSubHal() {
-    mArmed = false;
-    stopReader();
+    std::lock_guard<std::mutex> threadLock(mThreadMutex);
+    {
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        mArmed = false;
+        mDoubleTapArmed = false;
+    }
+    stopReaderLocked();
 }
 
 Return<Result> UdfpsSensorSubHal::initialize(const sp<IHalProxyCallback>& halProxyCallback) {
-    // Called again whenever the sensors framework restarts, so drop all state.
-    mArmed = false;
-    stopReader();
+    {
+        std::lock_guard<std::mutex> threadLock(mThreadMutex);
+        {
+            std::lock_guard<std::mutex> armedLock(mArmedMutex);
+            mArmed = false;
+            mDoubleTapArmed = false;
+        }
+        stopReaderLocked();
+    }
 
     std::lock_guard<std::mutex> lock(mCallbackMutex);
     mCallback = halProxyCallback;
@@ -94,84 +149,100 @@ Return<Result> UdfpsSensorSubHal::initialize(const sp<IHalProxyCallback>& halPro
 }
 
 Return<void> UdfpsSensorSubHal::getSensorsList(getSensorsList_cb _hidl_cb) {
-    hidl_vec<SensorInfo> sensors{mSensorInfo};
+    hidl_vec<SensorInfo> sensors{mSensorInfo, mDoubleTapSensorInfo};
     _hidl_cb(sensors);
     return Void();
 }
 
 Return<Result> UdfpsSensorSubHal::setOperationMode(OperationMode mode) {
-    // No data injection support, so only NORMAL is accepted.
     return mode == OperationMode::NORMAL ? Result::OK : Result::BAD_VALUE;
 }
 
 Return<Result> UdfpsSensorSubHal::activate(int32_t sensorHandle, bool enabled) {
-    if (sensorHandle != mSensorInfo.sensorHandle) {
+    if (sensorHandle != kUdfpsHandle && sensorHandle != kDoubleTapHandle) {
         return Result::BAD_VALUE;
     }
 
-    if (enabled) {
-        // Hold the input device open only while armed: the framework arms this
-        // sensor while dozing, so during normal use we are not woken by every
-        // touch event the device reports. Note the reader outlives a single
-        // trigger - a one-shot sensor is re-armed without being deactivated
-        // first, so this has to tolerate being called with the reader running.
-        startReader();
-        mArmed = true;
+    std::lock_guard<std::mutex> threadLock(mThreadMutex);
+
+    bool needReader = false;
+    {
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        if (sensorHandle == kUdfpsHandle) {
+            mArmed = enabled;
+        } else {
+            mDoubleTapArmed = enabled;
+            if (enabled) {
+                mDoubleTapResetGen.fetch_add(1, std::memory_order_release);
+            }
+        }
+        needReader = mArmed || mDoubleTapArmed;
+    }
+
+    if (needReader) {
+        if (!startReaderLocked()) {
+            std::lock_guard<std::mutex> armedLock(mArmedMutex);
+            mArmed = false;
+            mDoubleTapArmed = false;
+            return Result::INVALID_OPERATION;
+        }
     } else {
-        mArmed = false;
-        stopReader();
+        stopReaderLocked();
     }
 
     return Result::OK;
 }
 
-Return<Result> UdfpsSensorSubHal::batch(int32_t sensorHandle, int64_t /* samplingPeriodNs */,
-                                        int64_t /* maxReportLatencyNs */) {
-    // Sampling rate is meaningless for a one-shot sensor, but the call still has
-    // to succeed for a handle we own.
-    return sensorHandle == mSensorInfo.sensorHandle ? Result::OK : Result::BAD_VALUE;
+Return<Result> UdfpsSensorSubHal::batch(int32_t sensorHandle, int64_t,
+                                        int64_t) {
+    return (sensorHandle == kUdfpsHandle || sensorHandle == kDoubleTapHandle) ? Result::OK
+                                                                              : Result::BAD_VALUE;
 }
 
-Return<Result> UdfpsSensorSubHal::flush(int32_t /* sensorHandle */) {
-    // One-shot sensors do not support flush, per the HAL definition.
+Return<Result> UdfpsSensorSubHal::flush(int32_t) {
     return Result::BAD_VALUE;
 }
 
-Return<Result> UdfpsSensorSubHal::injectSensorData(const Event& /* event */) {
+Return<Result> UdfpsSensorSubHal::injectSensorData(const Event&) {
     return Result::INVALID_OPERATION;
 }
 
-Return<void> UdfpsSensorSubHal::registerDirectChannel(const SharedMemInfo& /* mem */,
+Return<void> UdfpsSensorSubHal::registerDirectChannel(const SharedMemInfo&,
                                                       registerDirectChannel_cb _hidl_cb) {
     _hidl_cb(Result::INVALID_OPERATION, -1);
     return Void();
 }
 
-Return<Result> UdfpsSensorSubHal::unregisterDirectChannel(int32_t /* channelHandle */) {
+Return<Result> UdfpsSensorSubHal::unregisterDirectChannel(int32_t) {
     return Result::INVALID_OPERATION;
 }
 
-Return<void> UdfpsSensorSubHal::configDirectReport(int32_t /* sensorHandle */,
-                                                   int32_t /* channelHandle */,
-                                                   RateLevel /* rate */,
+Return<void> UdfpsSensorSubHal::configDirectReport(int32_t,
+                                                   int32_t,
+                                                   RateLevel,
                                                    configDirectReport_cb _hidl_cb) {
     _hidl_cb(Result::INVALID_OPERATION, -1);
     return Void();
 }
 
 Return<void> UdfpsSensorSubHal::debug(const hidl_handle& fd,
-                                      const hidl_vec<hidl_string>& /* args */) {
+                                      const hidl_vec<hidl_string>&) {
     if (fd == nullptr || fd->numFds < 1) {
         return Void();
     }
 
-    bool reading;
+    bool armed = false;
+    bool doubleTapArmed = false;
+    bool reading = false;
     {
-        std::lock_guard<std::mutex> lock(mThreadMutex);
-        reading = mThread.joinable();
+        std::lock_guard<std::mutex> lock(mArmedMutex);
+        armed = mArmed;
+        doubleTapArmed = mDoubleTapArmed;
+        reading = mReaderAlive;
     }
-    dprintf(fd->data[0], "degas UDFPS long press: armed=%d, reading input=%d\n",
-            mArmed ? 1 : 0, reading ? 1 : 0);
+    dprintf(fd->data[0],
+            "degas touch subhal: udfps_armed=%d, double_tap_armed=%d, reading_input=%d\n",
+            armed ? 1 : 0, doubleTapArmed ? 1 : 0, reading ? 1 : 0);
     return Void();
 }
 
@@ -183,20 +254,19 @@ int UdfpsSensorSubHal::openTouchDevice() {
     }
 
     int found = -1;
-    while (dirent* entry = readdir(dir)) {
+    dirent* entry;
+    while ((entry = readdir(dir)) != nullptr) {
         if (strncmp(entry->d_name, "event", 5) != 0) {
             continue;
         }
-
-        std::string path = std::string(kInputDir) + "/" + entry->d_name;
-        int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        const std::string path = std::string(kInputDir) + "/" + entry->d_name;
+        int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) {
             continue;
         }
-
-        char name[80] = {};
-        if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0 &&
-            strcmp(name, kTouchDeviceName) == 0) {
+        char name[128] = {};
+        if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0 && isTouchDevice(name)) {
+            ALOGI("watching %s (%s)", path.c_str(), name);
             found = fd;
             break;
         }
@@ -205,47 +275,152 @@ int UdfpsSensorSubHal::openTouchDevice() {
     closedir(dir);
 
     if (found < 0) {
-        ALOGE("no input device named %s", kTouchDeviceName);
+        ALOGE("no goodix_ts or focaltech_ts input device");
     }
     return found;
 }
 
-void UdfpsSensorSubHal::startReader() {
-    std::lock_guard<std::mutex> lock(mThreadMutex);
+bool UdfpsSensorSubHal::startReaderLocked() {
     if (mThread.joinable()) {
-        return;  // already reading
-    }
-
-    int fd = openTouchDevice();
-    if (fd < 0) {
-        return;  // reportPress simply never fires; logged above
-    }
-
-    mStop = false;
-    mThread = std::thread(&UdfpsSensorSubHal::readerLoop, this, fd);
-}
-
-void UdfpsSensorSubHal::stopReader() {
-    std::thread thread;
-    {
-        std::lock_guard<std::mutex> lock(mThreadMutex);
-        if (!mThread.joinable()) {
-            return;
+        bool alive = false;
+        {
+            std::lock_guard<std::mutex> armedLock(mArmedMutex);
+            alive = mReaderAlive;
         }
-        mStop = true;
-        thread = std::move(mThread);
+        if (alive) {
+            return true;
+        }
+        stopReaderLocked();
     }
-    // Joined outside the lock: the reader takes mCallbackMutex, and holding
-    // mThreadMutex across the join would be enough to deadlock if it ever grew
-    // to need this one too.
-    thread.join();
+
+    int inputFd = openTouchDevice();
+    if (inputFd < 0) {
+        return false;
+    }
+
+    int wakeupFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (wakeupFd < 0) {
+        ALOGE("failed to create wakeup eventfd: %s", strerror(errno));
+        close(inputFd);
+        return false;
+    }
+
+    auto state = std::make_shared<ReaderState>();
+    mWakeupFd = wakeupFd;
+    mReaderState = state;
+    {
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        mReaderAlive = true;
+    }
+    mThread = std::thread(&UdfpsSensorSubHal::readerLoop, this, inputFd, wakeupFd,
+                          std::move(state));
+    return true;
 }
 
-void UdfpsSensorSubHal::readerLoop(int fd) {
-    pollfd pfd = {.fd = fd, .events = POLLIN, .revents = 0};
+void UdfpsSensorSubHal::stopReaderLocked() {
+    if (!mThread.joinable()) {
+        if (mWakeupFd >= 0) {
+            close(mWakeupFd);
+            mWakeupFd = -1;
+        }
+        mReaderState.reset();
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        mReaderAlive = false;
+        return;
+    }
 
-    while (!mStop) {
-        int ret = poll(&pfd, 1, kPollTimeoutMs);
+    if (mReaderState != nullptr) {
+        mReaderState->stop.store(true, std::memory_order_release);
+    }
+    signalWakeupFd(mWakeupFd);
+
+    mThread.join();
+    if (mWakeupFd >= 0) {
+        close(mWakeupFd);
+        mWakeupFd = -1;
+    }
+    mReaderState.reset();
+
+    std::lock_guard<std::mutex> armedLock(mArmedMutex);
+    mReaderAlive = false;
+}
+
+void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<ReaderState> state) {
+    input_absinfo absX{};
+    int32_t maxX = 121999;
+    if (ioctl(inputFd, EVIOCGABS(ABS_MT_POSITION_X), &absX) >= 0 && absX.maximum > 0) {
+        maxX = absX.maximum;
+    }
+    const int64_t tapMoveSlop = static_cast<int64_t>(maxX) * 8 / 100;
+    const int64_t doubleTapSlop = static_cast<int64_t>(maxX) * 16 / 100;
+
+    int32_t slotTrackingId[kMaxSlots];
+    int32_t slotX[kMaxSlots] = {};
+    int32_t slotY[kMaxSlots] = {};
+    int currentSlot = 0;
+    bool sawTrackingId = false;
+    bool btnTouch = false;
+
+    bool wasTouching = false;
+    bool hadMultiTouch = false;
+    bool hadFod = false;
+    bool frameHadFod = false;
+    bool fodKeyDown = false;
+    int64_t lastFodPressNs = 0;
+    int64_t downTimeNs = 0;
+    int32_t downX = 0;
+    int32_t downY = 0;
+    int32_t lastX = 0;
+    int32_t lastY = 0;
+
+    bool hasFirstTap = false;
+    int64_t firstTapDownNs = 0;
+    int64_t firstTapUpNs = 0;
+    int32_t firstTapX = 0;
+    int32_t firstTapY = 0;
+
+    auto resetTouchState = [&]() {
+        for (int s = 0; s < kMaxSlots; s++) {
+            slotTrackingId[s] = -1;
+            slotX[s] = 0;
+            slotY[s] = 0;
+        }
+        currentSlot = 0;
+        sawTrackingId = false;
+        btnTouch = false;
+        wasTouching = false;
+        hadMultiTouch = false;
+        hadFod = false;
+        frameHadFod = false;
+        fodKeyDown = false;
+        hasFirstTap = false;
+    };
+    resetTouchState();
+
+    uint32_t seenResetGen = mDoubleTapResetGen.load(std::memory_order_acquire);
+
+    auto shouldExitDisarmed = [&]() -> bool {
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        if (!mArmed && !mDoubleTapArmed) {
+            mReaderAlive = false;
+            return true;
+        }
+        return false;
+    };
+
+    pollfd pfds[2] = {
+            {.fd = inputFd, .events = POLLIN, .revents = 0},
+            {.fd = wakeupFd, .events = POLLIN, .revents = 0},
+    };
+
+    while (!state->stop.load(std::memory_order_acquire)) {
+        if (shouldExitDisarmed()) {
+            break;
+        }
+
+        pfds[0].revents = 0;
+        pfds[1].revents = 0;
+        const int ret = poll(pfds, 2, -1);
         if (ret < 0) {
             if (errno == EINTR) {
                 continue;
@@ -253,12 +428,21 @@ void UdfpsSensorSubHal::readerLoop(int fd) {
             ALOGE("poll failed: %s", strerror(errno));
             break;
         }
-        if (ret == 0) {
-            continue;  // timed out, re-check mStop
+        if (state->stop.load(std::memory_order_acquire) ||
+            (pfds[1].revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL))) {
+            break;
+        }
+        if (pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            ALOGE("input fd error state: revents=0x%x",
+                  static_cast<unsigned int>(pfds[0].revents));
+            break;
+        }
+        if (!(pfds[0].revents & POLLIN)) {
+            continue;
         }
 
-        input_event events[16];
-        ssize_t bytes = read(fd, events, sizeof(events));
+        input_event events[32];
+        const ssize_t bytes = read(inputFd, events, sizeof(events));
         if (bytes < 0) {
             if (errno == EINTR || errno == EAGAIN) {
                 continue;
@@ -266,24 +450,166 @@ void UdfpsSensorSubHal::readerLoop(int fd) {
             ALOGE("read failed: %s", strerror(errno));
             break;
         }
+        if (bytes == 0) {
+            ALOGE("unexpected EOF on input fd");
+            break;
+        }
+
+        const uint32_t gen = mDoubleTapResetGen.load(std::memory_order_acquire);
+        if (gen != seenResetGen) {
+            seenResetGen = gen;
+            resetTouchState();
+        }
 
         const size_t count = static_cast<size_t>(bytes) / sizeof(input_event);
         for (size_t i = 0; i < count; i++) {
-            if (events[i].type == EV_KEY && events[i].code == kFodKeyCode &&
-                events[i].value == 1) {
-                reportPress();
-                break;
+            const auto& ev = events[i];
+            if (ev.type == EV_KEY) {
+                if (ev.code == kFodKeyCode) {
+                    fodKeyDown = (ev.value != 0);
+                    lastFodPressNs = ::android::elapsedRealtimeNano();
+                    if (ev.value == 1) {
+                        frameHadFod = true;
+                        hadFod = true;
+                        hasFirstTap = false;
+                        reportPress();
+                    }
+                } else if (ev.code == BTN_TOUCH) {
+                    btnTouch = (ev.value != 0);
+                }
+            } else if (ev.type == EV_ABS) {
+                switch (ev.code) {
+                    case ABS_MT_SLOT:
+                        if (ev.value >= 0 && ev.value < kMaxSlots) {
+                            currentSlot = ev.value;
+                        }
+                        break;
+                    case ABS_MT_TRACKING_ID:
+                        sawTrackingId = true;
+                        slotTrackingId[currentSlot] = ev.value;
+                        break;
+                    case ABS_MT_POSITION_X:
+                        slotX[currentSlot] = ev.value;
+                        break;
+                    case ABS_MT_POSITION_Y:
+                        slotY[currentSlot] = ev.value;
+                        break;
+                    default:
+                        break;
+                }
+            } else if (ev.type == EV_SYN && ev.code == SYN_DROPPED) {
+                ALOGW("input SYN_DROPPED: resetting touch slot state");
+                resetTouchState();
+            } else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
+                int activeCount = 0;
+                int primarySlot = 0;
+                if (sawTrackingId) {
+                    for (int s = 0; s < kMaxSlots; s++) {
+                        if (slotTrackingId[s] >= 0) {
+                            if (activeCount == 0) {
+                                primarySlot = s;
+                            }
+                            activeCount++;
+                        }
+                    }
+                } else if (btnTouch) {
+                    activeCount = 1;
+                    primarySlot = 0;
+                }
+
+                const bool nowTouching = activeCount > 0;
+                const int32_t curX = slotX[primarySlot];
+                const int32_t curY = slotY[primarySlot];
+
+                if (!wasTouching && nowTouching) {
+                    downTimeNs = ::android::elapsedRealtimeNano();
+                    downX = curX;
+                    downY = curY;
+                    lastX = curX;
+                    lastY = curY;
+                    hadMultiTouch = (activeCount > 1);
+                    hadFod = frameHadFod || fodKeyDown ||
+                             (lastFodPressNs > 0 &&
+                              (downTimeNs - lastFodPressNs) < kFodTapSuppressNs);
+                } else if (wasTouching && nowTouching) {
+                    lastX = curX;
+                    lastY = curY;
+                    if (activeCount > 1) {
+                        hadMultiTouch = true;
+                    }
+                    if (frameHadFod || fodKeyDown) {
+                        hadFod = true;
+                    }
+                } else if (wasTouching && !nowTouching) {
+                    const int64_t upTimeNs = ::android::elapsedRealtimeNano();
+                    const int64_t durationMs = (upTimeNs - downTimeNs) / 1000000LL;
+                    const int64_t dx = std::llabs(static_cast<int64_t>(lastX) - downX);
+                    const int64_t dy = std::llabs(static_cast<int64_t>(lastY) - downY);
+
+                    bool doubleTapArmed = false;
+                    {
+                        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+                        doubleTapArmed = mDoubleTapArmed;
+                    }
+
+                    const bool isCleanTap = !hadMultiTouch && !hadFod && !frameHadFod &&
+                                            !fodKeyDown && durationMs >= kMinTapDurationMs &&
+                                            durationMs <= kMaxTapDurationMs && dx <= tapMoveSlop &&
+                                            dy <= tapMoveSlop;
+                    if (isCleanTap && doubleTapArmed) {
+                        if (hasFirstTap) {
+                            const int64_t gapMs = (downTimeNs - firstTapUpNs) / 1000000LL;
+                            const int64_t totalMs = (upTimeNs - firstTapDownNs) / 1000000LL;
+                            const int64_t ddx =
+                                    std::llabs(static_cast<int64_t>(downX) - firstTapX);
+                            const int64_t ddy =
+                                    std::llabs(static_cast<int64_t>(downY) - firstTapY);
+                            if (gapMs >= kMinTapGapMs && totalMs <= kMaxDoubleTapWindowMs &&
+                                ddx <= doubleTapSlop && ddy <= doubleTapSlop) {
+                                hasFirstTap = false;
+                                reportDoubleTap();
+                            } else {
+                                firstTapDownNs = downTimeNs;
+                                firstTapUpNs = upTimeNs;
+                                firstTapX = downX;
+                                firstTapY = downY;
+                            }
+                        } else {
+                            hasFirstTap = true;
+                            firstTapDownNs = downTimeNs;
+                            firstTapUpNs = upTimeNs;
+                            firstTapX = downX;
+                            firstTapY = downY;
+                        }
+                    } else {
+                        hasFirstTap = false;
+                    }
+                }
+
+                wasTouching = nowTouching;
+                frameHadFod = false;
             }
+        }
+
+        if (shouldExitDisarmed()) {
+            break;
         }
     }
 
-    close(fd);
+    {
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        mReaderAlive = false;
+    }
+    close(inputFd);
 }
 
 void UdfpsSensorSubHal::reportPress() {
-    // One-shot: report the first press only, and let the framework re-arm us.
-    if (!mArmed.exchange(false)) {
-        return;
+    {
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        if (!mArmed) {
+            return;
+        }
+        mArmed = false;
     }
 
     sp<IHalProxyCallback> callback;
@@ -306,8 +632,36 @@ void UdfpsSensorSubHal::reportPress() {
 
     ALOGI("reporting UDFPS press at %.0f,%.0f", kFodCentreX, kFodCentreY);
 
-    // A wake-up sensor must post its events under a held wakelock, or the
-    // HalProxy treats the sub-HAL as non-compliant and aborts.
+    std::vector<Event> events{event};
+    callback->postEvents(events, callback->createScopedWakelock(true));
+}
+
+void UdfpsSensorSubHal::reportDoubleTap() {
+    {
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        if (!mDoubleTapArmed) {
+            return;
+        }
+        mDoubleTapArmed = false;
+    }
+
+    sp<IHalProxyCallback> callback;
+    {
+        std::lock_guard<std::mutex> lock(mCallbackMutex);
+        callback = mCallback;
+    }
+    if (callback == nullptr) {
+        return;
+    }
+
+    Event event{};
+    event.sensorHandle = mDoubleTapSensorInfo.sensorHandle;
+    event.sensorType = mDoubleTapSensorInfo.type;
+    event.timestamp = ::android::elapsedRealtimeNano();
+    event.u.data[0] = 1.0f;
+
+    ALOGI("reporting AOD double tap");
+
     std::vector<Event> events{event};
     callback->postEvents(events, callback->createScopedWakelock(true));
 }

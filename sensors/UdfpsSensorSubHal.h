@@ -9,6 +9,8 @@
 #include <V2_0/SubHal.h>
 
 #include <atomic>
+#include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -22,6 +24,10 @@ namespace implementation {
 
 using ::android::sp;
 using ::android::hardware::Return;
+using ::android::hardware::Void;
+using ::android::hardware::hidl_handle;
+using ::android::hardware::hidl_string;
+using ::android::hardware::hidl_vec;
 using ::android::hardware::sensors::V1_0::Event;
 using ::android::hardware::sensors::V1_0::OperationMode;
 using ::android::hardware::sensors::V1_0::RateLevel;
@@ -31,30 +37,11 @@ using ::android::hardware::sensors::V1_0::SharedMemInfo;
 using ::android::hardware::sensors::V2_0::implementation::IHalProxyCallback;
 using ::android::hardware::sensors::V2_0::implementation::ISensorsSubHal;
 
-/*
- * A one-shot wake-up sensor that fires when a finger is pressed on the
- * in-display fingerprint sensor while the panel is in AOD.
- *
- * degas has no such sensor in hardware: the MediaTek SCP sub-HAL advertises
- * xiaomi.sensor.fod, but touch runs in Xiaomi's THP mode where frames are
- * processed in userspace, so the SCP never sees the press and that sensor never
- * fires. The press does reach the input subsystem though - the goodix driver
- * emits vendor key 0x152 before the matching touch stream - and that is what
- * this sub-HAL turns into a sensor event.
- *
- * The touch pipeline cannot be used directly for this: while the display is not
- * interactive AOSP drops events from non-waking devices, and marking the
- * touchscreen as waking makes it both wake on any touch and still not deliver
- * the event. Feeding config_dozeUdfpsLongPressSensorType instead lets
- * DozeTriggers call UdfpsController.onAodInterrupt(), which dispatches the
- * finger-down straight to the fingerprint HAL while the device stays dozing.
- */
 class UdfpsSensorSubHal : public ISensorsSubHal {
   public:
     UdfpsSensorSubHal();
     ~UdfpsSensorSubHal();
 
-    // ISensors
     Return<void> getSensorsList(getSensorsList_cb _hidl_cb) override;
     Return<Result> setOperationMode(OperationMode mode) override;
     Return<Result> activate(int32_t sensorHandle, bool enabled) override;
@@ -68,34 +55,38 @@ class UdfpsSensorSubHal : public ISensorsSubHal {
     Return<void> configDirectReport(int32_t sensorHandle, int32_t channelHandle, RateLevel rate,
                                     configDirectReport_cb _hidl_cb) override;
 
-    // ISensorsSubHal
     Return<void> debug(const hidl_handle& fd, const hidl_vec<hidl_string>& args) override;
     const std::string getName() override { return "degas-udfps"; }
     Return<Result> initialize(const sp<IHalProxyCallback>& halProxyCallback) override;
 
   private:
-    // Opens the goodix input device, looked up by name so a change in event
-    // numbering does not break us. Returns -1 on failure.
+    struct ReaderState {
+        std::atomic<bool> stop{false};
+    };
+
     static int openTouchDevice();
 
-    void startReader();
-    void stopReader();
-    void readerLoop(int fd);
+    bool startReaderLocked();
+    void stopReaderLocked();
+
+    void readerLoop(int inputFd, int wakeupFd, std::shared_ptr<ReaderState> state);
     void reportPress();
+    void reportDoubleTap();
 
     SensorInfo mSensorInfo{};
+    SensorInfo mDoubleTapSensorInfo{};
 
-    // Whether a press should be reported. Cleared when one is, since the
-    // framework re-arms a one-shot sensor itself.
-    std::atomic<bool> mArmed{false};
-
-    // Guards the reader thread's lifecycle. Never held while the thread could
-    // be waiting on mCallbackMutex, so that stopReader()'s join cannot deadlock.
     std::mutex mThreadMutex;
     std::thread mThread;
-    std::atomic<bool> mStop{false};
+    std::shared_ptr<ReaderState> mReaderState;
+    int mWakeupFd{-1};
 
-    // Guards mCallback, which the HalProxy replaces on every framework restart.
+    std::mutex mArmedMutex;
+    bool mArmed{false};
+    bool mDoubleTapArmed{false};
+    bool mReaderAlive{false};
+    std::atomic<uint32_t> mDoubleTapResetGen{0};
+
     std::mutex mCallbackMutex;
     sp<IHalProxyCallback> mCallback;
 };
