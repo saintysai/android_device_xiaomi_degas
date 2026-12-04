@@ -109,6 +109,7 @@ class UdfpsSensorSubHal : public ISensorsSubHal {
     void disarmAndStopReaderLocked();
 
     void readerLoop(ScopedFd inputFd, int wakeupFd, std::shared_ptr<ReaderState> state);
+    bool postWakeupEvent(const Event& event);
     void reportPress();
     void reportDoubleTap();
 
