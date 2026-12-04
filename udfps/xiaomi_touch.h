@@ -8,6 +8,11 @@
 #include <linux/ioctl.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+#include <cstddef>
+#include <type_traits>
+#endif
+
 #define VALUE_TYPE_SIZE 6
 #define VALUE_GRIP_SIZE 9
 #define MAX_BUF_SIZE 256
@@ -68,9 +73,19 @@ struct common_data_t {
     int32_t data_buf[COMMON_DATA_BUF_SIZE];
 };
 
-#ifdef __cplusplus
-static_assert(sizeof(common_data_t) == 520, "xiaomi_touch V2 common_data_t must be 520 bytes");
-#endif
-
 #define TOUCH_IOC_COMMON_DATA _IOWR(TOUCH_MAGIC, 0, struct common_data_t)
 #define TOUCH_IOC_SELECT_TOUCH_ID _IOC(_IOC_WRITE, TOUCH_MAGIC, 3, 0)
+
+#ifdef __cplusplus
+static_assert(std::is_trivially_copyable_v<common_data_t>,
+              "xiaomi_touch V2 common_data_t must be trivially copyable");
+static_assert(sizeof(common_data_t) == 520, "xiaomi_touch V2 common_data_t must be 520 bytes");
+static_assert(offsetof(common_data_t, touch_id) == 0, "common_data_t::touch_id ABI mismatch");
+static_assert(offsetof(common_data_t, cmd) == 1, "common_data_t::cmd ABI mismatch");
+static_assert(offsetof(common_data_t, mode) == 2, "common_data_t::mode ABI mismatch");
+static_assert(offsetof(common_data_t, data_len) == 4, "common_data_t::data_len ABI mismatch");
+static_assert(offsetof(common_data_t, reserved) == 6, "common_data_t::reserved ABI mismatch");
+static_assert(offsetof(common_data_t, data_buf) == 8, "common_data_t::data_buf ABI mismatch");
+static_assert(_IOC_SIZE(TOUCH_IOC_COMMON_DATA) == sizeof(common_data_t),
+              "TOUCH_IOC_COMMON_DATA size mismatch");
+#endif
