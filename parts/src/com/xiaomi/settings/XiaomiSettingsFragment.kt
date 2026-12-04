@@ -19,7 +19,7 @@ import com.xiaomi.settings.display.DisplayFeatureController
 import com.xiaomi.settings.speaker.SpeakerCleaner
 import com.xiaomi.settings.thermal.PerAppThermalActivity
 import com.xiaomi.settings.thermal.ThermalController
-import com.xiaomi.settings.thermal.ThermalController.ThermalProfile
+import com.xiaomi.settings.thermal.ThermalProfile
 import com.xiaomi.settings.touch.TouchPollingController
 import com.xiaomi.settings.touch.TouchTuningActivity
 import com.xiaomi.settings.touch.TouchTuningController

@@ -13,8 +13,7 @@ import android.os.BatteryManager
 import android.service.quicksettings.TileService
 import android.util.Log
 import com.xiaomi.settings.PartsPrefs
-import com.xiaomi.settings.R
-import java.io.File
+import com.xiaomi.settings.utils.SysfsUtils
 
 object ThermalController {
     private const val TAG = "ThermalController"
@@ -28,53 +27,15 @@ object ThermalController {
 
     const val ACTION_CONFIG_CHANGED = "com.xiaomi.settings.thermal.CONFIG_CHANGED"
 
-    private const val SCENARIO_CHARGE_SCREEN_OFF = 27
-    private const val SCENARIO_CHARGE_SCREEN_ON = 0
-
     @Volatile private var supportedCached = false
 
-    enum class ThermalProfile(
-        val scenario: Int,
-        val prefValue: String,
-        val labelRes: Int,
-        val isGlobal: Boolean,
-    ) {
-        DEFAULT(50, "50", R.string.thermal_profile_default, true),
-        BALANCED(0, "0", R.string.thermal_profile_balanced, true),
-        GAMING(18, "18", R.string.thermal_profile_gaming, true),
-        PERFORMANCE(6, "6", R.string.thermal_profile_performance, true),
-        CAMERA(15, "15", R.string.thermal_profile_camera, false),
-        VIDEO(11, "11", R.string.thermal_profile_video, false),
-        NAVIGATION(10, "10", R.string.thermal_profile_navigation, false),
-        POWER_SAVER(5, "5", R.string.thermal_profile_power_saver, false);
-
-        companion object {
-            val globalEntries: List<ThermalProfile> = entries.filter { it.isGlobal }
-
-            fun fromPrefValue(value: String?): ThermalProfile? =
-                entries.find { it.prefValue == value }
-
-            fun fromGlobalPrefValue(value: String?): ThermalProfile =
-                globalEntries.find { it.prefValue == value } ?: DEFAULT_BASELINE_PROFILE
-
-            fun nextGlobal(current: ThermalProfile): ThermalProfile {
-                val idx = globalEntries.indexOf(current)
-                return if (idx < 0) {
-                    DEFAULT_BASELINE_PROFILE
-                } else {
-                    globalEntries[(idx + 1) % globalEntries.size]
-                }
-            }
-        }
-    }
-
-    val DEFAULT_BASELINE_PROFILE: ThermalProfile = ThermalProfile.PERFORMANCE
+    val DEFAULT_BASELINE_PROFILE: ThermalProfile = ThermalProfile.DEFAULT_BASELINE
 
     fun warmSupported(): Boolean = isSupported()
 
     fun isSupported(): Boolean {
         if (supportedCached) return true
-        val exists = File(SCONFIG_NODE).exists()
+        val exists = SysfsUtils.exists(SCONFIG_NODE)
         if (exists) {
             supportedCached = true
         }
@@ -83,7 +44,9 @@ object ThermalController {
 
     fun isActivelyCharging(context: Context): Boolean {
         val batteryIntent =
-            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            runCatching {
+                context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            }.getOrNull()
         val status =
             batteryIntent?.getIntExtra(
                 BatteryManager.EXTRA_STATUS,
@@ -91,6 +54,9 @@ object ThermalController {
             ) ?: BatteryManager.BATTERY_STATUS_UNKNOWN
         return status == BatteryManager.BATTERY_STATUS_CHARGING
     }
+
+    fun isChargingOverrideActive(context: Context): Boolean =
+        isSmartChargingThermalEnabled(context) && isActivelyCharging(context)
 
     fun getSelectedProfile(context: Context): ThermalProfile =
         ThermalProfile.fromGlobalPrefValue(
@@ -170,15 +136,19 @@ object ThermalController {
         foregroundPackage: String? = null,
     ): Int {
         if (isCharging && isSmartChargingThermalEnabled(context)) {
-            return if (isScreenOn) SCENARIO_CHARGE_SCREEN_ON else SCENARIO_CHARGE_SCREEN_OFF
+            return if (isScreenOn) {
+                ThermalProfile.SCONFIG_CHARGE_SCREEN_ON
+            } else {
+                ThermalProfile.SCONFIG_CHARGE_SCREEN_OFF
+            }
         }
         if (!isScreenOn) {
-            return getSelectedProfile(context).scenario
+            return getSelectedProfile(context).sconfig
         }
         if (isPerAppEnabled(context) && !foregroundPackage.isNullOrEmpty()) {
-            getAppProfile(context, foregroundPackage)?.let { return it.scenario }
+            getAppProfile(context, foregroundPackage)?.let { return it.sconfig }
         }
-        return getSelectedProfile(context).scenario
+        return getSelectedProfile(context).sconfig
     }
 
     fun applyEffectiveProfile(
@@ -187,29 +157,33 @@ object ThermalController {
         isScreenOn: Boolean,
         foregroundPackage: String? = null,
         force: Boolean = false,
-    ) {
+    ): Boolean {
         val target = resolveScenario(context, isCharging, isScreenOn, foregroundPackage)
-        writeScenario(target, force)
+        return writeScenario(target, force)
     }
 
+    fun readCurrentSconfig(): Int? =
+        if (isSupported()) SysfsUtils.readInt(SCONFIG_NODE) else null
+
+    fun readCurrentProfile(): ThermalProfile? =
+        readCurrentSconfig()?.let { ThermalProfile.fromSconfig(it) }
+
+    fun writeProfile(profile: ThermalProfile, force: Boolean = false): Boolean =
+        writeScenario(profile.sconfig, force)
+
     fun writeScenario(scenario: Int, force: Boolean = false): Boolean {
-        val node = File(SCONFIG_NODE)
-        if (!node.exists()) {
+        if (!isSupported()) {
             if (DEBUG) Log.d(TAG, "$SCONFIG_NODE not present, skipping")
             return false
         }
-        supportedCached = true
-        val targetStr = scenario.toString()
         if (!force) {
-            val current = runCatching { node.readText().trim() }.getOrNull()
-            if (current == targetStr) {
+            val current = SysfsUtils.readInt(SCONFIG_NODE)
+            if (current == scenario) {
                 return true
             }
         }
-        if (DEBUG) Log.d(TAG, "writing sconfig=$targetStr (force=$force)")
-        return runCatching { node.writeText(targetStr) }
-            .onFailure { e -> Log.e(TAG, "failed to write sconfig=$targetStr", e) }
-            .isSuccess
+        if (DEBUG) Log.d(TAG, "writing sconfig=$scenario (force=$force)")
+        return SysfsUtils.writeInt(SCONFIG_NODE, scenario)
     }
 
     fun requestTileSync(context: Context) {

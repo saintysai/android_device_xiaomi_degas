@@ -32,7 +32,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.xiaomi.settings.R
-import com.xiaomi.settings.thermal.ThermalController.ThermalProfile
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors

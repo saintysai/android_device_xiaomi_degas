@@ -8,7 +8,6 @@ package com.xiaomi.settings.thermal
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.xiaomi.settings.R
-import com.xiaomi.settings.thermal.ThermalController.ThermalProfile
 
 class ThermalTileService : TileService() {
 
