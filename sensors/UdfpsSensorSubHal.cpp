@@ -59,6 +59,25 @@ constexpr float kFodCentreY = 2444.0f;
 constexpr float kFodMajor = 105.0f;
 constexpr float kFodMinor = 105.0f;
 
+struct DirCloser {
+    void operator()(DIR* dir) const noexcept {
+        if (dir != nullptr) {
+            closedir(dir);
+        }
+    }
+};
+
+using ScopedDir = std::unique_ptr<DIR, DirCloser>;
+
+template <typename Arg>
+int ioctlNoIntr(int fd, unsigned int request, Arg arg) {
+    int rc;
+    do {
+        rc = ioctl(fd, request, arg);
+    } while (rc < 0 && errno == EINTR);
+    return rc;
+}
+
 bool isTouchDevice(const char* name) {
     for (const char* candidate : kTouchDeviceNames) {
         if (strcmp(name, candidate) == 0) {
@@ -77,8 +96,12 @@ void signalWakeupFd(int fd) {
     do {
         written = write(fd, &wake, sizeof(wake));
     } while (written < 0 && errno == EINTR);
-    if (written < 0 && errno != EAGAIN) {
-        ALOGW("failed to signal wakeup eventfd: %s", strerror(errno));
+    if (written < 0) {
+        if (errno != EAGAIN) {
+            ALOGW("failed to signal wakeup eventfd: %s", strerror(errno));
+        }
+    } else if (written != static_cast<ssize_t>(sizeof(wake))) {
+        ALOGW("short write to wakeup eventfd: %zd", written);
     }
 }
 
@@ -124,23 +147,13 @@ UdfpsSensorSubHal::UdfpsSensorSubHal() {
 
 UdfpsSensorSubHal::~UdfpsSensorSubHal() {
     std::lock_guard<std::mutex> threadLock(mThreadMutex);
-    {
-        std::lock_guard<std::mutex> armedLock(mArmedMutex);
-        mArmed = false;
-        mDoubleTapArmed = false;
-    }
-    stopReaderLocked();
+    disarmAndStopReaderLocked();
 }
 
 Return<Result> UdfpsSensorSubHal::initialize(const sp<IHalProxyCallback>& halProxyCallback) {
     {
         std::lock_guard<std::mutex> threadLock(mThreadMutex);
-        {
-            std::lock_guard<std::mutex> armedLock(mArmedMutex);
-            mArmed = false;
-            mDoubleTapArmed = false;
-        }
-        stopReaderLocked();
+        disarmAndStopReaderLocked();
     }
 
     std::lock_guard<std::mutex> lock(mCallbackMutex);
@@ -246,38 +259,40 @@ Return<void> UdfpsSensorSubHal::debug(const hidl_handle& fd,
     return Void();
 }
 
-int UdfpsSensorSubHal::openTouchDevice() {
-    DIR* dir = opendir(kInputDir);
+UdfpsSensorSubHal::ScopedFd UdfpsSensorSubHal::tryOpenTouchEventNode(const std::string& path) {
+    ScopedFd fd(open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+    if (!fd.valid()) {
+        return {};
+    }
+    char name[128] = {};
+    if (ioctlNoIntr(fd.get(), EVIOCGNAME(sizeof(name) - 1), name) >= 0 && isTouchDevice(name)) {
+        ALOGI("watching %s (%s)", path.c_str(), name);
+        return fd;
+    }
+    return {};
+}
+
+UdfpsSensorSubHal::ScopedFd UdfpsSensorSubHal::openTouchDevice() {
+    ScopedDir dir(opendir(kInputDir));
     if (dir == nullptr) {
         ALOGE("failed to open %s: %s", kInputDir, strerror(errno));
-        return -1;
+        return {};
     }
 
-    int found = -1;
-    dirent* entry;
-    while ((entry = readdir(dir)) != nullptr) {
+    dirent* entry = nullptr;
+    while ((entry = readdir(dir.get())) != nullptr) {
         if (strncmp(entry->d_name, "event", 5) != 0) {
             continue;
         }
         const std::string path = std::string(kInputDir) + "/" + entry->d_name;
-        int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        if (fd < 0) {
-            continue;
+        ScopedFd fd = tryOpenTouchEventNode(path);
+        if (fd.valid()) {
+            return fd;
         }
-        char name[128] = {};
-        if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0 && isTouchDevice(name)) {
-            ALOGI("watching %s (%s)", path.c_str(), name);
-            found = fd;
-            break;
-        }
-        close(fd);
     }
-    closedir(dir);
 
-    if (found < 0) {
-        ALOGE("no goodix_ts or focaltech_ts input device");
-    }
-    return found;
+    ALOGE("no goodix_ts or focaltech_ts input device");
+    return {};
 }
 
 bool UdfpsSensorSubHal::startReaderLocked() {
@@ -293,36 +308,33 @@ bool UdfpsSensorSubHal::startReaderLocked() {
         stopReaderLocked();
     }
 
-    int inputFd = openTouchDevice();
-    if (inputFd < 0) {
+    ScopedFd inputFd = openTouchDevice();
+    if (!inputFd.valid()) {
         return false;
     }
 
-    int wakeupFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (wakeupFd < 0) {
+    ScopedFd wakeupFd(eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC));
+    if (!wakeupFd.valid()) {
         ALOGE("failed to create wakeup eventfd: %s", strerror(errno));
-        close(inputFd);
         return false;
     }
 
+    const int wakeupFdRaw = wakeupFd.get();
     auto state = std::make_shared<ReaderState>();
-    mWakeupFd = wakeupFd;
+    mWakeupFd = std::move(wakeupFd);
     mReaderState = state;
     {
         std::lock_guard<std::mutex> armedLock(mArmedMutex);
         mReaderAlive = true;
     }
-    mThread = std::thread(&UdfpsSensorSubHal::readerLoop, this, inputFd, wakeupFd,
+    mThread = std::thread(&UdfpsSensorSubHal::readerLoop, this, std::move(inputFd), wakeupFdRaw,
                           std::move(state));
     return true;
 }
 
 void UdfpsSensorSubHal::stopReaderLocked() {
     if (!mThread.joinable()) {
-        if (mWakeupFd >= 0) {
-            close(mWakeupFd);
-            mWakeupFd = -1;
-        }
+        mWakeupFd.reset();
         mReaderState.reset();
         std::lock_guard<std::mutex> armedLock(mArmedMutex);
         mReaderAlive = false;
@@ -332,23 +344,30 @@ void UdfpsSensorSubHal::stopReaderLocked() {
     if (mReaderState != nullptr) {
         mReaderState->stop.store(true, std::memory_order_release);
     }
-    signalWakeupFd(mWakeupFd);
+    signalWakeupFd(mWakeupFd.get());
 
     mThread.join();
-    if (mWakeupFd >= 0) {
-        close(mWakeupFd);
-        mWakeupFd = -1;
-    }
+    mWakeupFd.reset();
     mReaderState.reset();
 
     std::lock_guard<std::mutex> armedLock(mArmedMutex);
     mReaderAlive = false;
 }
 
-void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<ReaderState> state) {
+void UdfpsSensorSubHal::disarmAndStopReaderLocked() {
+    {
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        mArmed = false;
+        mDoubleTapArmed = false;
+    }
+    stopReaderLocked();
+}
+
+void UdfpsSensorSubHal::readerLoop(ScopedFd inputFd, int wakeupFd,
+                                   std::shared_ptr<ReaderState> state) {
     input_absinfo absX{};
     int32_t maxX = 121999;
-    if (ioctl(inputFd, EVIOCGABS(ABS_MT_POSITION_X), &absX) >= 0 && absX.maximum > 0) {
+    if (ioctlNoIntr(inputFd.get(), EVIOCGABS(ABS_MT_POSITION_X), &absX) >= 0 && absX.maximum > 0) {
         maxX = absX.maximum;
     }
     const int64_t tapMoveSlop = static_cast<int64_t>(maxX) * 8 / 100;
@@ -409,7 +428,7 @@ void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<Re
     };
 
     pollfd pfds[2] = {
-            {.fd = inputFd, .events = POLLIN, .revents = 0},
+            {.fd = inputFd.get(), .events = POLLIN, .revents = 0},
             {.fd = wakeupFd, .events = POLLIN, .revents = 0},
     };
 
@@ -442,7 +461,7 @@ void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<Re
         }
 
         input_event events[32];
-        const ssize_t bytes = read(inputFd, events, sizeof(events));
+        const ssize_t bytes = read(inputFd.get(), events, sizeof(events));
         if (bytes < 0) {
             if (errno == EINTR || errno == EAGAIN) {
                 continue;
@@ -600,7 +619,6 @@ void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<Re
         std::lock_guard<std::mutex> armedLock(mArmedMutex);
         mReaderAlive = false;
     }
-    close(inputFd);
 }
 
 void UdfpsSensorSubHal::reportPress() {

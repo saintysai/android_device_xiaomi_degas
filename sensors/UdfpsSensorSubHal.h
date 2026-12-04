@@ -7,6 +7,7 @@
 #pragma once
 
 #include <V2_0/SubHal.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <cstdint>
@@ -14,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace android {
 namespace hardware {
@@ -40,7 +42,11 @@ using ::android::hardware::sensors::V2_0::implementation::ISensorsSubHal;
 class UdfpsSensorSubHal : public ISensorsSubHal {
   public:
     UdfpsSensorSubHal();
-    ~UdfpsSensorSubHal();
+    ~UdfpsSensorSubHal() override;
+    UdfpsSensorSubHal(const UdfpsSensorSubHal&) = delete;
+    UdfpsSensorSubHal& operator=(const UdfpsSensorSubHal&) = delete;
+    UdfpsSensorSubHal(UdfpsSensorSubHal&&) = delete;
+    UdfpsSensorSubHal& operator=(UdfpsSensorSubHal&&) = delete;
 
     Return<void> getSensorsList(getSensorsList_cb _hidl_cb) override;
     Return<Result> setOperationMode(OperationMode mode) override;
@@ -60,16 +66,49 @@ class UdfpsSensorSubHal : public ISensorsSubHal {
     Return<Result> initialize(const sp<IHalProxyCallback>& halProxyCallback) override;
 
   private:
+    class ScopedFd {
+      public:
+        ScopedFd() = default;
+        explicit ScopedFd(int fd) noexcept : mFd(fd) {}
+        ~ScopedFd() { reset(); }
+
+        ScopedFd(const ScopedFd&) = delete;
+        ScopedFd& operator=(const ScopedFd&) = delete;
+
+        ScopedFd(ScopedFd&& other) noexcept : mFd(std::exchange(other.mFd, -1)) {}
+        ScopedFd& operator=(ScopedFd&& other) noexcept {
+            if (this != &other) {
+                reset(std::exchange(other.mFd, -1));
+            }
+            return *this;
+        }
+
+        int get() const noexcept { return mFd; }
+        bool valid() const noexcept { return mFd >= 0; }
+
+        void reset(int newFd = -1) noexcept {
+            if (mFd >= 0) {
+                close(mFd);
+            }
+            mFd = newFd;
+        }
+
+      private:
+        int mFd{-1};
+    };
+
     struct ReaderState {
         std::atomic<bool> stop{false};
     };
 
-    static int openTouchDevice();
+    static ScopedFd tryOpenTouchEventNode(const std::string& path);
+    static ScopedFd openTouchDevice();
 
     bool startReaderLocked();
     void stopReaderLocked();
+    void disarmAndStopReaderLocked();
 
-    void readerLoop(int inputFd, int wakeupFd, std::shared_ptr<ReaderState> state);
+    void readerLoop(ScopedFd inputFd, int wakeupFd, std::shared_ptr<ReaderState> state);
     void reportPress();
     void reportDoubleTap();
 
@@ -77,9 +116,9 @@ class UdfpsSensorSubHal : public ISensorsSubHal {
     SensorInfo mDoubleTapSensorInfo{};
 
     std::mutex mThreadMutex;
-    std::thread mThread;
+    ScopedFd mWakeupFd;
     std::shared_ptr<ReaderState> mReaderState;
-    int mWakeupFd{-1};
+    std::thread mThread;
 
     std::mutex mArmedMutex;
     bool mArmed{false};
