@@ -92,7 +92,8 @@ class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
             isEnabled = thermalSupported
             isChecked = ThermalController.isPerAppEnabled(context)
             setOnCheckedChangeListener { _, checked ->
-                ThermalController.setPerAppEnabled(requireContext(), checked)
+                val ctx = this@PerAppThermalFragment.context ?: return@setOnCheckedChangeListener
+                ThermalController.setPerAppEnabled(ctx, checked)
                 updateControlsEnabled(checked && thermalSupported)
             }
         }
@@ -182,6 +183,10 @@ class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
         mainHandler.removeCallbacksAndMessages(null)
         allApps = emptyList()
         iconCache.evictAll()
+        masterSwitch?.setOnCheckedChangeListener(null)
+        showSystemSwitch?.setOnCheckedChangeListener(null)
+        masterRow?.setOnClickListener(null)
+        resetAllButton?.setOnClickListener(null)
         recyclerView?.adapter = null
         adapter = null
         masterRow = null
@@ -201,7 +206,7 @@ class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
     }
 
     private fun loadInstalledApps() {
-        val appContext = requireContext().applicationContext
+        val appContext = context?.applicationContext ?: return
         loadingSpinner?.visibility = View.VISIBLE
         emptyView?.visibility = View.GONE
         recyclerView?.visibility = View.GONE
@@ -252,7 +257,7 @@ class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
                 }
 
             mainHandler.post {
-                if (!isAdded || view == null) return@post
+                if (loadExecutor !== executor || !isAdded || view == null) return@post
                 allApps = entries
                 loadingSpinner?.visibility = View.GONE
                 applyFilter()

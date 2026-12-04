@@ -38,20 +38,21 @@ class XiaomiSettingsFragment :
     private var touchTuningPref: Preference? = null
     private var clearSpeakerPref: Preference? = null
 
-    private lateinit var speakerCleaner: SpeakerCleaner
+    private var speakerCleaner: SpeakerCleaner? = null
 
     private val prefsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-            if (isAdded) {
+            if (isAdded && view != null) {
                 syncPreferences()
             }
         }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.xiaomi_settings, rootKey)
-        speakerCleaner = SpeakerCleaner(requireContext().applicationContext)
-
         val context = requireContext()
+        if (speakerCleaner == null) {
+            speakerCleaner = SpeakerCleaner(context.applicationContext)
+        }
         val thermalSupported = ThermalController.isSupported()
 
         aodBrightnessPref =
@@ -109,7 +110,7 @@ class XiaomiSettingsFragment :
 
     override fun onStart() {
         super.onStart()
-        val context = requireContext()
+        val context = context ?: return
         PartsPrefs.main(context).registerOnSharedPreferenceChangeListener(prefsListener)
         PartsPrefs.perAppThermal(context).registerOnSharedPreferenceChangeListener(prefsListener)
         syncPreferences()
@@ -118,24 +119,33 @@ class XiaomiSettingsFragment :
     override fun onResume() {
         super.onResume()
         syncPreferences()
-        if (!speakerCleaner.isRunning) {
+        if (speakerCleaner?.isRunning != true) {
             clearSpeakerPref?.setSummary(R.string.clear_speaker_summary)
         }
     }
 
     override fun onPause() {
-        speakerCleaner.stop()
+        speakerCleaner?.stop()
         super.onPause()
     }
 
     override fun onStop() {
-        val context = requireContext()
-        PartsPrefs.main(context).unregisterOnSharedPreferenceChangeListener(prefsListener)
-        PartsPrefs.perAppThermal(context).unregisterOnSharedPreferenceChangeListener(prefsListener)
+        context?.let { ctx ->
+            PartsPrefs.main(ctx).unregisterOnSharedPreferenceChangeListener(prefsListener)
+            PartsPrefs.perAppThermal(ctx).unregisterOnSharedPreferenceChangeListener(prefsListener)
+        }
         super.onStop()
     }
 
     override fun onDestroyView() {
+        aodBrightnessPref?.onPreferenceChangeListener = null
+        trueTonePref?.onPreferenceChangeListener = null
+        thermalProfilePref?.onPreferenceChangeListener = null
+        perAppThermalPref?.onPreferenceClickListener = null
+        smartChargingPref?.onPreferenceChangeListener = null
+        touchPollingPref?.onPreferenceChangeListener = null
+        touchTuningPref?.onPreferenceClickListener = null
+        clearSpeakerPref?.onPreferenceClickListener = null
         aodBrightnessPref = null
         trueTonePref = null
         thermalProfilePref = null
@@ -148,12 +158,13 @@ class XiaomiSettingsFragment :
     }
 
     override fun onDestroy() {
-        speakerCleaner.stop()
+        speakerCleaner?.release()
+        speakerCleaner = null
         super.onDestroy()
     }
 
     override fun onPreferenceChange(preference: Preference, newValue: Any?): Boolean {
-        val context = requireContext()
+        val context = context ?: return false
         return when (preference.key) {
             KEY_AOD_BRIGHTNESS -> {
                 val mode = AodBrightnessMode.fromPrefValue(newValue as? String)
@@ -185,13 +196,14 @@ class XiaomiSettingsFragment :
     }
 
     override fun onPreferenceClick(preference: Preference): Boolean {
+        val context = context ?: return false
         return when (preference.key) {
             KEY_PER_APP_THERMAL -> {
-                startActivity(Intent(requireContext(), PerAppThermalActivity::class.java))
+                startActivity(Intent(context, PerAppThermalActivity::class.java))
                 true
             }
             KEY_TOUCH_TUNING -> {
-                startActivity(Intent(requireContext(), TouchTuningActivity::class.java))
+                startActivity(Intent(context, TouchTuningActivity::class.java))
                 true
             }
             KEY_CLEAR_SPEAKER -> {
@@ -204,10 +216,18 @@ class XiaomiSettingsFragment :
 
     private fun syncPreferences() {
         val context = context ?: return
+        val thermalSupported = ThermalController.isSupported()
         aodBrightnessPref?.value = AodBrightnessController.getMode(context).prefValue
         trueTonePref?.isChecked = DisplayFeatureController.isTrueToneEnabled(context)
-        thermalProfilePref?.value = ThermalController.getSelectedProfile(context).prefValue
-        smartChargingPref?.isChecked = ThermalController.isSmartChargingThermalEnabled(context)
+        thermalProfilePref?.apply {
+            isEnabled = thermalSupported
+            value = ThermalController.getSelectedProfile(context).prefValue
+        }
+        perAppThermalPref?.isEnabled = thermalSupported
+        smartChargingPref?.apply {
+            isEnabled = thermalSupported
+            isChecked = ThermalController.isSmartChargingThermalEnabled(context)
+        }
         touchPollingPref?.isChecked = TouchPollingController.isEnabled(context)
         updateDynamicSummaries()
     }
@@ -239,21 +259,24 @@ class XiaomiSettingsFragment :
     }
 
     private fun toggleSpeakerCleaner() {
-        if (speakerCleaner.isRunning) {
-            speakerCleaner.stop()
+        val context = context ?: return
+        val cleaner =
+            speakerCleaner ?: SpeakerCleaner(context.applicationContext).also { speakerCleaner = it }
+        if (cleaner.isRunning) {
+            cleaner.stop()
             clearSpeakerPref?.setSummary(R.string.clear_speaker_summary)
             return
         }
         val result =
-            speakerCleaner.start(
+            cleaner.start(
                 onTick = { remaining ->
-                    if (isAdded && speakerCleaner.isRunning) {
+                    if (isAdded && view != null && cleaner.isRunning) {
                         clearSpeakerPref?.summary =
                             getString(R.string.clear_speaker_running_summary, remaining)
                     }
                 },
                 onComplete = {
-                    if (isAdded) {
+                    if (isAdded && view != null) {
                         clearSpeakerPref?.setSummary(R.string.clear_speaker_summary)
                     }
                 },
@@ -261,14 +284,12 @@ class XiaomiSettingsFragment :
         when (result) {
             SpeakerCleaner.StartResult.BLOCKED_BY_HEADSET -> {
                 Toast.makeText(
-                    requireContext(),
+                    context,
                     R.string.clear_speaker_headset_blocked,
                     Toast.LENGTH_SHORT,
                 ).show()
             }
-            SpeakerCleaner.StartResult.ALREADY_RUNNING -> {
-                clearSpeakerPref?.setSummary(R.string.clear_speaker_summary)
-            }
+            SpeakerCleaner.StartResult.ALREADY_RUNNING,
             SpeakerCleaner.StartResult.STARTED -> Unit
         }
     }
