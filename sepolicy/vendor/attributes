@@ -26,3 +26,8 @@ attribute hal_misys_vendor_server;
 attribute hal_misyscore;
 attribute hal_misyscore_client;
 attribute hal_misyscore_server;
+
+# TouchFeature
+attribute hal_touchfeature_xiaomi;
+attribute hal_touchfeature_xiaomi_client;
+attribute hal_touchfeature_xiaomi_server;

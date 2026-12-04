@@ -5,6 +5,3 @@ rw_dir_file(hal_audio_default, sysfs_chip_vendor)
 
 allow hal_audio_default audio_socket:sock_file rw_file_perms;
 allow hal_audio_default hf_manager_device:chr_file rw_file_perms;
-
-# ViPER4AndroidFX-RE DSP JIT
-allow hal_audio_default hal_audio_default:process execmem;

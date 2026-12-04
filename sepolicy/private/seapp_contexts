@@ -1,1 +1,5 @@
-user=system seinfo=platform isPrivApp=true name=com.xiaomi.settings domain=system_app type=system_app_data_file levelFrom=all
+# XiaomiParts (com.xiaomi.settings)
+user=system seinfo=platform isPrivApp=true name=com.xiaomi.settings domain=devicesettings_app type=system_app_data_file
+
+# MiuiCamera (com.android.camera)
+user=_app isPrivApp=true name=com.android.camera domain=miuicamera_app type=privapp_data_file levelFrom=user
