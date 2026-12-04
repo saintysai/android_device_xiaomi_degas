@@ -1456,9 +1456,16 @@ class TreeValidator:
                 visible_cb = 0
                 zone_to_sensors: dict[str, list[str]] = {}
                 cb_zones: dict[str, str] = {}
+                seen_sensors: set[str] = set()
                 sensors = data.get("Sensors", [])
                 for sensor in sensors:
                     sname = sensor.get("Name", "")
+                    if not sname:
+                        self.err("thermal", self.rel(tpath), "Sensor entry missing Name")
+                    elif sname in seen_sensors:
+                        self.err("thermal", self.rel(tpath), f"Duplicate Sensor name {sname!r}")
+                    else:
+                        seen_sensors.add(sname)
                     zname = sensor.get("ZoneName", sname)
                     zone_to_sensors.setdefault(zname, []).append(sname)
 
@@ -1501,6 +1508,17 @@ class TreeValidator:
                             if b < a:
                                 self.err("thermal", self.rel(tpath), f"Sensor {name} HotThreshold not non-decreasing")
                                 break
+                        if send_cb:
+                            seen_hot: set[float] = set()
+                            for _, t_val in numeric:
+                                if t_val in seen_hot:
+                                    self.err(
+                                        "thermal",
+                                        self.rel(tpath),
+                                        f"SendCallback sensor {name!r} has duplicate HotThreshold value {t_val}",
+                                    )
+                                    break
+                                seen_hot.add(t_val)
 
                         hyst = sensor.get("HotHysteresis")
                         if hyst is not None:
@@ -1522,6 +1540,22 @@ class TreeValidator:
                                             f"Sensor {name} hysteresis {h_val} overlaps previous threshold {prev_val} at {t_val}",
                                         )
                                     prev_val = t_val
+
+                    cold_thresholds = sensor.get("ColdThreshold")
+                    if send_cb and isinstance(cold_thresholds, list):
+                        seen_cold: set[float] = set()
+                        for v in cold_thresholds:
+                            if v == "NaN":
+                                continue
+                            c_val = float(v)
+                            if c_val in seen_cold:
+                                self.err(
+                                    "thermal",
+                                    self.rel(tpath),
+                                    f"SendCallback sensor {name!r} has duplicate ColdThreshold value {c_val}",
+                                )
+                                break
+                            seen_cold.add(c_val)
 
                     for bind in sensor.get("BindedCdevInfo", []):
                         req = bind.get("CdevRequest", "")
