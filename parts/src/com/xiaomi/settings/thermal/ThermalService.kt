@@ -24,22 +24,31 @@ import android.util.Log
 import android.view.Display
 
 class ThermalService : Service() {
-    private lateinit var workerThread: HandlerThread
-    private lateinit var workerHandler: Handler
-    private lateinit var displayManager: DisplayManager
+    private val stateLock = Any()
+
+    private var workerThread: HandlerThread? = null
+    private var workerHandler: Handler? = null
+    private var displayManager: DisplayManager? = null
 
     private var isCharging = false
     private var isScreenOn = true
     private var perAppActive = false
     private var foregroundPackage: String? = null
+    private var configReceiverRegistered = false
+    private var packageReceiverRegistered = false
+    private var displayListenerRegistered = false
     private var taskListenerRegistered = false
     private var batteryReceiverRegistered = false
     @Volatile private var destroyed = false
 
-    private val bootReassertRunnable = Runnable { apply(force = true) }
+    private val bootReassertRunnable = Runnable {
+        if (!destroyed) {
+            syncFullState(force = true)
+        }
+    }
 
     private val taskChangeRunnable = Runnable {
-        if (!isScreenOn || !perAppActive) return@Runnable
+        if (destroyed || !isScreenOn || !perAppActive) return@Runnable
         val nextPkg = queryForegroundPackage()
         if (nextPkg == foregroundPackage) return@Runnable
         foregroundPackage = nextPkg
@@ -50,16 +59,28 @@ class ThermalService : Service() {
     private val taskStackListener =
         object : TaskStackListener() {
             override fun onTaskStackChanged() {
-                workerHandler.removeCallbacks(taskChangeRunnable)
-                workerHandler.postDelayed(taskChangeRunnable, TASK_CHANGE_DEBOUNCE_MS)
+                postToWorker {
+                    val handler = workerHandler ?: return@postToWorker
+                    handler.removeCallbacks(taskChangeRunnable)
+                    if (!destroyed) {
+                        handler.postDelayed(taskChangeRunnable, TASK_CHANGE_DEBOUNCE_MS)
+                    }
+                }
             }
         }
 
     private val configReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action != ThermalController.ACTION_CONFIG_CHANGED) return
-                workerHandler.post { handleConfigChanged() }
+                when (intent.action) {
+                    ThermalController.ACTION_CONFIG_CHANGED,
+                    Intent.ACTION_USER_SWITCHED -> {
+                        postToWorker { syncFullState(force = true) }
+                    }
+                    Intent.ACTION_USER_UNLOCKED -> {
+                        postToWorker { scheduleBootReassert(POST_BOOT_REASSERT_DELAY_MS) }
+                    }
+                }
             }
         }
 
@@ -73,8 +94,8 @@ class ThermalService : Service() {
                         BatteryManager.BATTERY_STATUS_UNKNOWN,
                     )
                 val charging = status == BatteryManager.BATTERY_STATUS_CHARGING
-                workerHandler.post {
-                    if (charging == isCharging) return@post
+                postToWorker {
+                    if (charging == isCharging) return@postToWorker
                     isCharging = charging
                     if (DEBUG) Log.d(TAG, "activelyCharging=$isCharging")
                     apply(force = false)
@@ -88,7 +109,7 @@ class ThermalService : Service() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action != Intent.ACTION_PACKAGE_FULLY_REMOVED) return
                 val pkg = intent.data?.schemeSpecificPart ?: return
-                workerHandler.post {
+                postToWorker {
                     if (ThermalController.getAppProfile(this@ThermalService, pkg) != null) {
                         ThermalController.setAppProfile(this@ThermalService, pkg, null)
                     }
@@ -103,12 +124,12 @@ class ThermalService : Service() {
             override fun onDisplayRemoved(displayId: Int) {}
 
             override fun onDisplayChanged(displayId: Int) {
-                if (displayId != Display.DEFAULT_DISPLAY) return
+                if (destroyed || displayId != Display.DEFAULT_DISPLAY) return
                 val screenOn = queryScreenOn()
                 if (screenOn == isScreenOn) return
                 isScreenOn = screenOn
                 if (!screenOn) {
-                    workerHandler.removeCallbacks(taskChangeRunnable)
+                    workerHandler?.removeCallbacks(taskChangeRunnable)
                     foregroundPackage = null
                 } else if (perAppActive) {
                     foregroundPackage = queryForegroundPackage()
@@ -120,122 +141,174 @@ class ThermalService : Service() {
     override fun onCreate() {
         super.onCreate()
         if (DEBUG) Log.d(TAG, "onCreate")
-        workerThread = HandlerThread(TAG).apply { start() }
-        workerHandler = Handler(workerThread.looper)
+        val thread = HandlerThread(TAG).apply { start() }
+        val handler = Handler(thread.looper)
+        workerThread = thread
+        workerHandler = handler
         displayManager = getSystemService(DisplayManager::class.java)
 
-        registerReceiver(
-            configReceiver,
-            IntentFilter(ThermalController.ACTION_CONFIG_CHANGED),
-            Context.RECEIVER_NOT_EXPORTED,
-        )
+        val configFilter =
+            IntentFilter().apply {
+                addAction(ThermalController.ACTION_CONFIG_CHANGED)
+                addAction(Intent.ACTION_USER_UNLOCKED)
+                addAction(Intent.ACTION_USER_SWITCHED)
+            }
+        runCatching {
+            registerReceiver(configReceiver, configFilter, Context.RECEIVER_NOT_EXPORTED)
+            configReceiverRegistered = true
+        }.onFailure { e -> Log.w(TAG, "failed to register config receiver", e) }
+
         val pkgFilter =
             IntentFilter(Intent.ACTION_PACKAGE_FULLY_REMOVED).apply { addDataScheme("package") }
-        registerReceiver(packageReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED)
-        displayManager.registerDisplayListener(displayListener, workerHandler)
+        runCatching {
+            registerReceiver(packageReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED)
+            packageReceiverRegistered = true
+        }.onFailure { e -> Log.w(TAG, "failed to register package receiver", e) }
 
-        workerHandler.post {
-            ThermalController.warmSupported()
-            isScreenOn = queryScreenOn()
-            updateBatteryReceiverRegistration()
-            perAppActive = computePerAppActive()
-            updateTaskStackRegistration()
-            if (isScreenOn && perAppActive) {
-                foregroundPackage = queryForegroundPackage()
-            }
-            apply(force = true)
-            ThermalController.requestTileSync(this)
+        displayManager?.let { dm ->
+            runCatching {
+                dm.registerDisplayListener(displayListener, handler)
+                displayListenerRegistered = true
+            }.onFailure { e -> Log.w(TAG, "failed to register display listener", e) }
+        }
 
+        postToWorker {
+            syncFullState(force = true)
             val delayMs =
                 if (SystemProperties.getBoolean(PROP_BOOT_COMPLETED, false)) {
                     POST_BOOT_REASSERT_DELAY_MS
                 } else {
                     BOOT_REASSERT_DELAY_MS
                 }
-            workerHandler.removeCallbacks(bootReassertRunnable)
-            workerHandler.postDelayed(bootReassertRunnable, delayMs)
+            scheduleBootReassert(delayMs)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_BOOT_COMPLETED_REASSERT) {
-            workerHandler.removeCallbacks(bootReassertRunnable)
-            workerHandler.postDelayed(bootReassertRunnable, POST_BOOT_REASSERT_DELAY_MS)
+            postToWorker { scheduleBootReassert(POST_BOOT_REASSERT_DELAY_MS) }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
-        synchronized(this) { destroyed = true }
-        runCatching { unregisterReceiver(configReceiver) }
+        synchronized(stateLock) { destroyed = true }
+        if (configReceiverRegistered) {
+            runCatching { unregisterReceiver(configReceiver) }
+                .onFailure { e -> Log.w(TAG, "failed to unregister config receiver", e) }
+            configReceiverRegistered = false
+        }
         unregisterBatteryReceiver()
-        runCatching { unregisterReceiver(packageReceiver) }
-        runCatching { displayManager.unregisterDisplayListener(displayListener) }
-        workerHandler.removeCallbacksAndMessages(null)
+        if (packageReceiverRegistered) {
+            runCatching { unregisterReceiver(packageReceiver) }
+                .onFailure { e -> Log.w(TAG, "failed to unregister package receiver", e) }
+            packageReceiverRegistered = false
+        }
+        if (displayListenerRegistered) {
+            runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+                .onFailure { e -> Log.w(TAG, "failed to unregister display listener", e) }
+            displayListenerRegistered = false
+        }
+        workerHandler?.removeCallbacksAndMessages(null)
         unregisterTaskStackListener()
-        workerThread.quitSafely()
+        workerThread?.quitSafely()
+        workerHandler = null
+        workerThread = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun handleConfigChanged() {
+    private fun postToWorker(action: () -> Unit): Boolean {
+        if (destroyed) return false
+        val thread = workerThread ?: return false
+        val handler = workerHandler ?: return false
+        if (!thread.isAlive) return false
+        return handler.post {
+            if (!destroyed) {
+                action()
+            }
+        }
+    }
+
+    private fun scheduleBootReassert(delayMs: Long) {
+        if (destroyed) return
+        val handler = workerHandler ?: return
+        handler.removeCallbacks(bootReassertRunnable)
+        handler.postDelayed(bootReassertRunnable, delayMs)
+    }
+
+    private fun syncFullState(force: Boolean) {
+        if (destroyed) return
+        ThermalController.warmSupported()
+        isScreenOn = queryScreenOn()
         updateBatteryReceiverRegistration()
         perAppActive = computePerAppActive()
         updateTaskStackRegistration()
         foregroundPackage = if (isScreenOn && perAppActive) queryForegroundPackage() else null
-        apply(force = true)
+        apply(force)
         ThermalController.requestTileSync(this)
     }
 
     private fun computePerAppActive(): Boolean =
         ThermalController.isPerAppEnabled(this) && ThermalController.getCustomizedAppCount(this) > 0
 
-    @Synchronized
     private fun updateBatteryReceiverRegistration() {
-        if (destroyed) return
-        val enabled = ThermalController.isSmartChargingThermalEnabled(this)
-        if (enabled) {
-            if (!batteryReceiverRegistered) {
-                registerReceiver(
-                    batteryReceiver,
-                    IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-                    Context.RECEIVER_NOT_EXPORTED,
-                )
-                batteryReceiverRegistered = true
+        synchronized(stateLock) {
+            if (destroyed) return
+            val enabled = ThermalController.isSmartChargingThermalEnabled(this)
+            if (enabled) {
+                if (!batteryReceiverRegistered) {
+                    runCatching {
+                        registerReceiver(
+                            batteryReceiver,
+                            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                            Context.RECEIVER_NOT_EXPORTED,
+                        )
+                        batteryReceiverRegistered = true
+                    }.onFailure { e -> Log.w(TAG, "failed to register battery receiver", e) }
+                }
+                isCharging = ThermalController.isActivelyCharging(this)
+            } else {
+                unregisterBatteryReceiverLocked()
+                isCharging = false
             }
-            isCharging = ThermalController.isActivelyCharging(this)
-        } else {
-            unregisterBatteryReceiver()
-            isCharging = false
         }
     }
 
-    @Synchronized
     private fun unregisterBatteryReceiver() {
+        synchronized(stateLock) { unregisterBatteryReceiverLocked() }
+    }
+
+    private fun unregisterBatteryReceiverLocked() {
         if (!batteryReceiverRegistered) return
         runCatching { unregisterReceiver(batteryReceiver) }
+            .onFailure { e -> Log.w(TAG, "failed to unregister battery receiver", e) }
         batteryReceiverRegistered = false
     }
 
-    @Synchronized
     private fun updateTaskStackRegistration() {
-        if (destroyed) return
-        if (perAppActive && !taskListenerRegistered) {
-            try {
-                ActivityTaskManager.getService().registerTaskStackListener(taskStackListener)
-                taskListenerRegistered = true
-                if (DEBUG) Log.d(TAG, "registered TaskStackListener")
-            } catch (e: RemoteException) {
-                Log.e(TAG, "failed to register TaskStackListener", e)
+        synchronized(stateLock) {
+            if (destroyed) return
+            if (perAppActive && !taskListenerRegistered) {
+                try {
+                    ActivityTaskManager.getService().registerTaskStackListener(taskStackListener)
+                    taskListenerRegistered = true
+                    if (DEBUG) Log.d(TAG, "registered TaskStackListener")
+                } catch (e: RemoteException) {
+                    Log.e(TAG, "failed to register TaskStackListener", e)
+                }
+            } else if (!perAppActive && taskListenerRegistered) {
+                unregisterTaskStackListenerLocked()
             }
-        } else if (!perAppActive && taskListenerRegistered) {
-            unregisterTaskStackListener()
         }
     }
 
-    @Synchronized
     private fun unregisterTaskStackListener() {
+        synchronized(stateLock) { unregisterTaskStackListenerLocked() }
+    }
+
+    private fun unregisterTaskStackListenerLocked() {
         if (!taskListenerRegistered) return
         try {
             ActivityTaskManager.getService().unregisterTaskStackListener(taskStackListener)
@@ -252,7 +325,7 @@ class ThermalService : Service() {
             .getOrNull()
 
     private fun queryScreenOn(): Boolean =
-        displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_ON
+        displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_ON
 
     private fun apply(force: Boolean) {
         ThermalController.applyEffectiveProfile(
