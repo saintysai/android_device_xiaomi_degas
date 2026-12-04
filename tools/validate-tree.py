@@ -1446,7 +1446,7 @@ class TreeValidator:
             for path in sorted(parts_dir.rglob(ext)):
                 txt = self.read_text(path)
                 no_comments, _ = strip_c_comments(txt, preserve_strings=True)
-                no_strings, _ = strip_c_comments(txt, preserve_strings=False)
+                no_strings, quote_errs = strip_c_comments(txt, preserve_strings=False)
 
                 if "config_searchAllEntrypointsEnabledDefault" in no_comments or "search_all_entrypoints_enabled" in no_comments:
                     self.err(
@@ -1465,10 +1465,64 @@ class TreeValidator:
                         if name not in defined[kind]:
                             self.err("parts", self.rel(path), f"Unresolved R.{kind}.{name}")
 
-                self._check_balanced_delimiters(path, no_strings, "parts")
+                if path.suffix == ".kt":
+                    self._check_kotlin_source(path, parts_dir, no_strings, quote_errs)
+                else:
+                    self._check_balanced_delimiters(path, no_strings, "parts")
 
                 if re.search(r"modeReset\s*\([^)]*MODE_TOUCH_GAME_MODE", no_comments):
                     self.err("parts", self.rel(path), "Direct modeReset on MODE_TOUCH_GAME_MODE wipes all touch modes")
+
+    def _check_kotlin_source(
+        self,
+        path: Path,
+        parts_dir: Path,
+        no_strings: str,
+        quote_errs: list[str],
+    ) -> None:
+        rel = self.rel(path)
+        for qe in quote_errs:
+            self.err("parts", rel, qe)
+
+        self._check_balanced_delimiters(path, no_strings, "parts")
+
+        pkg_decls: list[str] = []
+        depth = 0
+        for raw_line in no_strings.splitlines():
+            stripped = raw_line.strip()
+            if depth == 0 and stripped:
+                m_pkg = re.match(r"^package(?:\s+(.*))?$", stripped)
+                if m_pkg:
+                    pkg_decls.append((m_pkg.group(1) or "").strip())
+            depth += raw_line.count("{") - raw_line.count("}")
+            if depth < 0:
+                depth = 0
+
+        if not pkg_decls:
+            self.err("parts", rel, "Missing package declaration in Kotlin source")
+            return
+        if len(pkg_decls) > 1:
+            self.err("parts", rel, "Multiple package declarations in Kotlin source")
+            return
+
+        pkg_expr = pkg_decls[0].rstrip(";").strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*", pkg_expr):
+            self.err("parts", rel, f"Invalid Kotlin package declaration {pkg_expr!r}")
+            return
+
+        src_dir = (parts_dir / "src").resolve()
+        try:
+            rel_parent = path.resolve().parent.relative_to(src_dir).parts
+        except ValueError:
+            rel_parent = ()
+        if rel_parent:
+            expected_pkg = ".".join(rel_parent)
+            if pkg_expr != expected_pkg:
+                self.err(
+                    "parts",
+                    rel,
+                    f"Kotlin package {pkg_expr!r} does not match directory path {expected_pkg!r}",
+                )
 
     def stage08_thermal_powerhal(self) -> None:
         tpath = self.root / "configs/thermal_info_config.json"
