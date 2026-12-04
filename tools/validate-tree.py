@@ -1145,6 +1145,46 @@ class TreeValidator:
             return int(text)
         return None
 
+    def _check_vintf_duplicate_hals(self) -> None:
+        vintf_files: list[Path] = []
+        manifest_path = self.root / "manifest.xml"
+        if manifest_path.exists():
+            vintf_files.append(manifest_path)
+        vintf_dir = self.root / "configs/vintf"
+        if vintf_dir.is_dir():
+            vintf_files.extend(sorted(vintf_dir.glob("*.xml")))
+
+        seen_manifest_hals: dict[tuple[str, str], str] = {}
+        for vpath in vintf_files:
+            el = self.xml_cache.get(vpath.resolve())
+            if el is None:
+                continue
+            rel = self.rel(vpath)
+            seen_local: set[tuple[str, str]] = set()
+            for hal in el.findall("hal"):
+                hname = (hal.findtext("name") or "").strip()
+                fmt = hal.attrib.get("format", "").strip()
+                if not hname:
+                    continue
+                key = (hname, fmt)
+                if key in seen_local:
+                    self.err(
+                        "vintf",
+                        rel,
+                        f"Duplicate <hal> declaration {hname!r} (format={fmt!r})",
+                    )
+                    continue
+                seen_local.add(key)
+                if el.tag == "manifest":
+                    if key in seen_manifest_hals:
+                        self.err(
+                            "vintf",
+                            rel,
+                            f"Duplicate <hal> declaration {hname!r} (format={fmt!r}) already declared in {seen_manifest_hals[key]}",
+                        )
+                    else:
+                        seen_manifest_hals[key] = rel
+
     def stage06_vintf_aidl(self) -> None:
         manifest_path = self.root / "manifest.xml"
         if not manifest_path.exists():
@@ -1277,6 +1317,8 @@ class TreeValidator:
             df_clean, _ = strip_c_comments(self.read_text(df_bp), preserve_strings=True)
             if not re.search(r"\bfrozen\s*:\s*true\b", df_clean):
                 self.err("vintf", self.rel(df_bp), "VINTF-stable displayfeature_aidl interface must set frozen: true")
+
+        self._check_vintf_duplicate_hals()
 
     def stage07_xiaomiparts(self) -> None:
         parts_dir = self.root / "parts"
