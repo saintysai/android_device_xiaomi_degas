@@ -46,54 +46,93 @@ THERMAL_NOLIMITS_NEW_BAT = (
     'clr\t33000\t35000\t36500\t37500\t38200\t38500\t40800\t41500\t43000\t44000\n'
     'target\t200\t400\t602\t804\t907\t1007\t1109\t1211\t1414\t1515\n'
 )
+TOUCHFEATURE_RC_REPLACEMENTS = (
+    (r'    start touch-kmsg-init-sh\n', ''),
+    (
+        r'\nservice toucheventcheck /odm/bin/toucheventcheck\n'
+        r'    class main\n'
+        r'    user root\n'
+        r'    group system\n'
+        r'    oneshot\n',
+        '',
+    ),
+)
+MIFACE_RC_REPLACEMENTS = (
+    (r'mkdir /data/vendor/face 775', 'mkdir /data/vendor/face 0775'),
+    (
+        r'\nservice odm\.miface /odm/bin/hw/mifaced\n'
+        r'    class hal\n'
+        r'    user system\n'
+        r'    group system\n'
+        r'    disabled\n',
+        '\n',
+    ),
+)
+MIFACE_BOOT_RC_REPLACEMENTS = (
+    (r'    start odm\.miface\n', ''),
+)
+AHARDWAREBUFFER_SYMBOLS = (
+    'AHardwareBuffer_allocate',
+    'AHardwareBuffer_createFromHandle',
+    'AHardwareBuffer_describe',
+    'AHardwareBuffer_getNativeHandle',
+    'AHardwareBuffer_isSupported',
+    'AHardwareBuffer_lock',
+    'AHardwareBuffer_lockPlanes',
+    'AHardwareBuffer_release',
+    'AHardwareBuffer_unlock',
+)
 
 
-def _aes128_cbc_decrypt(data: bytes) -> bytes:
+def _openssl_aes128_cbc(data: bytes, *, encrypt: bool) -> bytes:
+    mode_flag = '-e' if encrypt else '-d'
+    proc = subprocess.run(
+        [
+            'openssl', 'enc', mode_flag, '-aes-128-cbc',
+            '-K', THERMAL_AES_KEY.hex(), '-iv', THERMAL_AES_IV.hex(),
+        ],
+        input=data,
+        capture_output=True,
+        check=True,
+    )
+    return proc.stdout
+
+
+def _aes128_cbc_transform(data: bytes, *, encrypt: bool) -> bytes:
     try:
         from cryptography.hazmat.primitives import padding as sym_padding
         from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-        decryptor = Cipher(
+        cipher = Cipher(
             algorithms.AES(THERMAL_AES_KEY), modes.CBC(THERMAL_AES_IV)
-        ).decryptor()
+        )
+        if encrypt:
+            padder = sym_padding.PKCS7(128).padder()
+            padded = padder.update(data) + padder.finalize()
+            encryptor = cipher.encryptor()
+            return encryptor.update(padded) + encryptor.finalize()
+        decryptor = cipher.decryptor()
         padded = decryptor.update(data) + decryptor.finalize()
         unpadder = sym_padding.PKCS7(128).unpadder()
         return unpadder.update(padded) + unpadder.finalize()
     except ImportError:
-        proc = subprocess.run(
-            [
-                'openssl', 'enc', '-d', '-aes-128-cbc',
-                '-K', THERMAL_AES_KEY.hex(), '-iv', THERMAL_AES_IV.hex(),
-            ],
-            input=data,
-            capture_output=True,
-            check=True,
-        )
-        return proc.stdout
+        return _openssl_aes128_cbc(data, encrypt=encrypt)
+
+
+def _aes128_cbc_decrypt(data: bytes) -> bytes:
+    return _aes128_cbc_transform(data, encrypt=False)
 
 
 def _aes128_cbc_encrypt(plaintext: bytes) -> bytes:
-    try:
-        from cryptography.hazmat.primitives import padding as sym_padding
-        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    return _aes128_cbc_transform(plaintext, encrypt=True)
 
-        padder = sym_padding.PKCS7(128).padder()
-        padded = padder.update(plaintext) + padder.finalize()
-        encryptor = Cipher(
-            algorithms.AES(THERMAL_AES_KEY), modes.CBC(THERMAL_AES_IV)
-        ).encryptor()
-        return encryptor.update(padded) + encryptor.finalize()
-    except ImportError:
-        proc = subprocess.run(
-            [
-                'openssl', 'enc', '-e', '-aes-128-cbc',
-                '-K', THERMAL_AES_KEY.hex(), '-iv', THERMAL_AES_IV.hex(),
-            ],
-            input=plaintext,
-            capture_output=True,
-            check=True,
-        )
-        return proc.stdout
+
+def _patch_thermal_nolimits_text(plaintext: str) -> str | None:
+    if plaintext.count(THERMAL_NOLIMITS_OLD_BAT) != 1:
+        return None
+    return plaintext.replace(
+        THERMAL_NOLIMITS_OLD_BAT, THERMAL_NOLIMITS_NEW_BAT, 1
+    )
 
 
 def patch_thermal_nolimits_bytes(data: bytes) -> bytes:
@@ -110,7 +149,8 @@ def patch_thermal_nolimits_bytes(data: bytes) -> bytes:
         return data
 
     plaintext = _aes128_cbc_decrypt(data).decode('utf-8')
-    if plaintext.count(THERMAL_NOLIMITS_OLD_BAT) != 1:
+    patched_text = _patch_thermal_nolimits_text(plaintext)
+    if patched_text is None:
         print(
             'WARNING: [NOLIMITS-MONITOR-BAT] table signature not unique in '
             'odm/etc/thermal-nolimits.conf; leaving stock file unmodified.',
@@ -118,9 +158,6 @@ def patch_thermal_nolimits_bytes(data: bytes) -> bytes:
         )
         return data
 
-    patched_text = plaintext.replace(
-        THERMAL_NOLIMITS_OLD_BAT, THERMAL_NOLIMITS_NEW_BAT, 1
-    )
     ciphertext = _aes128_cbc_encrypt(patched_text.encode('utf-8'))
     out_digest = hashlib.sha256(ciphertext).hexdigest()
     if out_digest != THERMAL_NOLIMITS_PATCHED_SHA256:
@@ -136,6 +173,32 @@ def fix_thermal_nolimits_conf(ctx, file, file_path, *args, **kwargs):
     patched = patch_thermal_nolimits_bytes(original)
     if patched != original:
         path.write_bytes(patched)
+
+
+def _regex_replace_fixup(replacements: tuple[tuple[str, str], ...]):
+    fixup = blob_fixup()
+    for pattern, replacement in replacements:
+        fixup = fixup.regex_replace(pattern, replacement)
+    return fixup
+
+
+def _clear_symbol_versions_fixup(symbols: tuple[str, ...]):
+    fixup = blob_fixup()
+    for symbol in symbols:
+        fixup = fixup.clear_symbol_version(symbol)
+    return fixup
+
+
+def _fixup_miface_rc():
+    return _regex_replace_fixup(MIFACE_RC_REPLACEMENTS)
+
+
+def _fixup_miface_boot_rc():
+    return _regex_replace_fixup(MIFACE_BOOT_RC_REPLACEMENTS)
+
+
+def _fixup_touchfeature_rc():
+    return _regex_replace_fixup(TOUCHFEATURE_RC_REPLACEMENTS)
 
 
 def lib_fixup_vendor_suffix(lib: str, partition: str, *args, **kwargs):
@@ -177,30 +240,11 @@ blob_fixups: blob_fixups_user_type = {
     'vendor/etc/init/tee-supplicant.rc': blob_fixup()
         .regex_replace('chown system system /dev/ufs-bsg0', 'chown root system /dev/ufs-bsg0'),
 
-    'odm/etc/init/vendor.xiaomi.hw.touchfeature-service.rc': blob_fixup()
-        .regex_replace(r'    start touch-kmsg-init-sh\n', '')
-        .regex_replace(
-            r'\nservice toucheventcheck /odm/bin/toucheventcheck\n'
-            r'    class main\n'
-            r'    user root\n'
-            r'    group system\n'
-            r'    oneshot\n',
-            '',
-        ),
+    'odm/etc/init/vendor.xiaomi.hw.touchfeature-service.rc': _fixup_touchfeature_rc(),
 
-    'vendor/etc/init/miface.rc': blob_fixup()
-        .regex_replace(r'mkdir /data/vendor/face 775', 'mkdir /data/vendor/face 0775')
-        .regex_replace(
-            r'\nservice odm\.miface /odm/bin/hw/mifaced\n'
-            r'    class hal\n'
-            r'    user system\n'
-            r'    group system\n'
-            r'    disabled\n',
-            '\n',
-        ),
+    'vendor/etc/init/miface.rc': _fixup_miface_rc(),
 
-    'vendor/etc/init/miface_start_with_system_boot.rc': blob_fixup()
-        .regex_replace(r'    start odm\.miface\n', ''),
+    'vendor/etc/init/miface_start_with_system_boot.rc': _fixup_miface_boot_rc(),
 
     'odm/etc/thermal-nolimits.conf': blob_fixup()
         .call(fix_thermal_nolimits_conf, need_tmp_dir=False),
@@ -227,16 +271,9 @@ blob_fixups: blob_fixups_user_type = {
      'vendor/etc/camera/ldc/libwa_widelens_undistort.so',
      'vendor/lib64/libMiPhotoFilter.so',
      'vendor/lib64/libmcve.so',
-     'vendor/lib64/mt6897/libneuralnetworks_sl_driver_mtk_prebuilt.so'): blob_fixup()
-        .clear_symbol_version('AHardwareBuffer_allocate')
-        .clear_symbol_version('AHardwareBuffer_createFromHandle')
-        .clear_symbol_version('AHardwareBuffer_describe')
-        .clear_symbol_version('AHardwareBuffer_getNativeHandle')
-        .clear_symbol_version('AHardwareBuffer_isSupported')
-        .clear_symbol_version('AHardwareBuffer_lock')
-        .clear_symbol_version('AHardwareBuffer_lockPlanes')
-        .clear_symbol_version('AHardwareBuffer_release')
-        .clear_symbol_version('AHardwareBuffer_unlock'),
+     'vendor/lib64/mt6897/libneuralnetworks_sl_driver_mtk_prebuilt.so'): _clear_symbol_versions_fixup(
+         AHARDWAREBUFFER_SYMBOLS
+     ),
 
     ('vendor/lib64/mt6897/libmtkcam_hwnode.jpegnode.so',
      'odm/lib64/camera/plugins/com.xiaomi.plugin.gainmap.so',
