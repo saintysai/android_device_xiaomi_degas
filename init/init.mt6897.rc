@@ -9,8 +9,8 @@ import /vendor/etc/init/hw/init.project.rc
 import /vendor/etc/init/hw/init.sensor_2_0.rc
 
 on init
-    write /proc/sys/net/core/wmem_max 8388608
     write /proc/sys/net/core/rmem_max 8388608
+    write /proc/sys/net/core/wmem_max 8388608
 
     write /sys/power/pm_freeze_timeout 2000
 
@@ -98,8 +98,8 @@ on post-fs-data
     chmod 0660 /dev/camlog
 
     chmod 0755 /mnt/vendor/nvcfg/sensor
-    chmod 0644 /mnt/vendor/nvcfg/sensor/gyro_cali.json
     chmod 0644 /mnt/vendor/nvcfg/sensor/gyro_bias.json
+    chmod 0644 /mnt/vendor/nvcfg/sensor/gyro_cali.json
     chmod 0644 /mnt/vendor/nvcfg/sensor/ois_temp_cali.json
 
     mkdir /data/vendor/imgsys_dump
@@ -194,16 +194,16 @@ on post-fs-data
     chmod 0660 /dev/gz_ffa_dev
     chown system system /dev/gz_ffa_dev
 
-    chmod 0660 /dev/camera-pda
-    chmod 0660 /dev/flashlight
-    chmod 0666 /dev/apusys
-    chmod 0660 /dev/mtk_ccd
-    write /sys/module/mtk_imgsys_cmdq/parameters/imgsys_fine_grain_dvfs_en 1
-
-    chown system camera /dev/camera-pda
-    chown system camera /dev/flashlight
     chown system camera /dev/apusys
+    chmod 0666 /dev/apusys
+    chown system camera /dev/camera-pda
+    chmod 0660 /dev/camera-pda
+    chown system camera /dev/flashlight
+    chmod 0660 /dev/flashlight
     chown system camera /dev/mtk_ccd
+    chmod 0660 /dev/mtk_ccd
+
+    write /sys/module/mtk_imgsys_cmdq/parameters/imgsys_fine_grain_dvfs_en 1
 
     chmod 0644 /dev/apuext
 
@@ -231,9 +231,9 @@ on post-fs-data
     # END Audio_DataWhale
 
 on early-boot
-    chown root log /proc/ccci_sib
     chown root system /proc/ccci_dump
     chown root system /proc/ccci_lp_mem
+    chown root log /proc/ccci_sib
 
     chmod 0664 /sys/class/leds/lcd-backlight/brightness
     chown system system /sys/class/leds/lcd-backlight/brightness
@@ -250,21 +250,21 @@ on boot
 
     # Netlog tool
     # change permissions about terminal
-    chown root radio /proc/net/vlan/config
-    chmod 0640 /proc/net/vlan/config
+    chown root radio /proc/net/arp_tables_matches
+    chown root radio /proc/net/arp_tables_names
+    chown root radio /proc/net/arp_tables_targets
     chown root radio /proc/net/ip6_tables_matches
     chown root radio /proc/net/ip6_tables_names
     chown root radio /proc/net/ip6_tables_targets
-    chown root radio /proc/net/arp_tables_targets
-    chown root radio /proc/net/arp_tables_matches
-    chown root radio /proc/net/arp_tables_names
-    chown root radio /proc/net/ip_tables_targets
     chown root radio /proc/net/ip_tables_matches
     chown root radio /proc/net/ip_tables_names
-    chown root radio /proc/net/nf_conntrack
-    chown root radio /proc/net/nf_conntrack_expect
+    chown root radio /proc/net/ip_tables_targets
     chown root radio /proc/net/netfilter/nfnetlink_log
     chown root radio /proc/net/netfilter/nfnetlink_queue
+    chown root radio /proc/net/nf_conntrack
+    chown root radio /proc/net/nf_conntrack_expect
+    chown root radio /proc/net/vlan/config
+    chmod 0640 /proc/net/vlan/config
 
 # reset mdmode when modem crash happens in ATM
 on property:vendor.mtk.md1.status=reset

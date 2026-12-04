@@ -1,12 +1,12 @@
+on post-fs-data
+    mkdir /data/vendor/fingerprint 0770 system system
+    mkdir /data/vendor/fpc 0770 system system
+    mkdir /mnt/vendor/persist/fpc 0770 system system
+
 on boot
     # xiaomi fingerprint
     chmod 0660 /dev/xiaomi-fp
     chown system system /dev/xiaomi-fp
-
-on post-fs-data
-    mkdir /data/vendor/fpc 0770 system system
-    mkdir /data/vendor/fingerprint 0770 system system
-    mkdir /mnt/vendor/persist/fpc 0770 system system
 
 # Local HBM reads the panel's own backlight level, and until something changes
 # the brightness after boot that level is 0: the first write is lost below
