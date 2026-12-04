@@ -18,6 +18,9 @@ using ::aidl::android::media::soundtrigger::Properties;
 using ::aidl::android::media::soundtrigger::RecognitionConfig;
 using ::aidl::android::media::soundtrigger::SoundModel;
 
+static_assert(sizeof(BnSoundTriggerHw) == 80,
+              "Prebuilt android.hardware.soundtrigger3-impl expects members at this+80");
+
 class SoundTriggerHw : public BnSoundTriggerHw {
   public:
     SoundTriggerHw();

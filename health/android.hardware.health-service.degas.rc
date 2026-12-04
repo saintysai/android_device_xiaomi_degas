@@ -1,9 +1,11 @@
 service vendor.health-degas /vendor/bin/hw/android.hardware.health-service.degas
     class hal
+    interface aidl android.hardware.health.IHealth/default
     user system
     group system
     capabilities WAKE_ALARM BLOCK_SUSPEND
     file /dev/kmsg w
+    shutdown critical
 
 service vendor.charger /vendor/bin/hw/android.hardware.health-service.degas --charger
     class charger

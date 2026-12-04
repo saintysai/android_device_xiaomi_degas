@@ -9,7 +9,10 @@
 #include <V2_0/SubHal.h>
 
 #include <atomic>
+#include <cstdint>
+#include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 
 namespace android {
@@ -57,30 +60,37 @@ class UdfpsSensorSubHal : public ISensorsSubHal {
     Return<Result> initialize(const sp<IHalProxyCallback>& halProxyCallback) override;
 
   private:
+    struct ReaderState {
+        std::atomic<bool> stop{false};
+    };
+
     static int openTouchDevice();
 
-    bool startReader();
-    void stopReader();
-    void readerLoop(int inputFd, int wakeupFd);
+    bool startReaderLocked();
+    void stopReaderLocked();
+
+    void readerLoop(int inputFd, int wakeupFd, std::shared_ptr<ReaderState> state);
     void reportPress();
     void reportDoubleTap();
 
     SensorInfo mSensorInfo{};
     SensorInfo mDoubleTapSensorInfo{};
 
-    std::atomic<bool> mArmed{false};
-    std::atomic<bool> mDoubleTapArmed{false};
-    std::atomic<uint32_t> mDoubleTapResetGen{0};
-
     std::mutex mThreadMutex;
     std::thread mThread;
-    std::atomic<bool> mStop{false};
-    std::atomic<bool> mRunning{false};
+    std::shared_ptr<ReaderState> mReaderState;
     int mWakeupFd{-1};
+
+    std::mutex mArmedMutex;
+    bool mArmed{false};
+    bool mDoubleTapArmed{false};
+    bool mReaderAlive{false};
+    std::atomic<uint32_t> mDoubleTapResetGen{0};
 
     std::mutex mCallbackMutex;
     sp<IHalProxyCallback> mCallback;
 };
+
 }
 }
 }

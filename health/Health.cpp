@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -39,6 +41,7 @@ using aidl::android::hardware::health::charger::ChargerModeMain;
 #endif
 
 namespace {
+
 constexpr const char* kInstanceName = "default";
 constexpr std::string_view kChargerArg{"--charger"};
 
@@ -53,10 +56,16 @@ constexpr const char* kCpMasterIbusPath = "/sys/class/power_supply/cp_master/cp_
 constexpr const char* kCpSlaveIbusPath = "/sys/class/power_supply/cp_slave/cp_ibus";
 constexpr const char* kBatteryCurrentNowPath = "/sys/class/power_supply/battery/current_now";
 constexpr const char* kBatteryVoltageNowPath = "/sys/class/power_supply/battery/voltage_now";
+constexpr const char* kBatteryInputSuspendPath = "/sys/class/power_supply/battery/input_suspend";
+constexpr const char* kBmsSohPath = "/sys/class/power_supply/bms/soh";
 
 constexpr int32_t kMinValidVbusUv = 3000000;
 constexpr int32_t kMaxValidVbusUv = 22000000;
 constexpr int32_t kDefaultVbusUv = 5000000;
+constexpr int32_t kMinValidBatUv = 2000000;
+constexpr int32_t kMaxValidBatUv = 5500000;
+constexpr int32_t kMinValidBatMv = 2000;
+constexpr int32_t kMaxValidBatMv = 5500;
 constexpr int32_t kMinValidCurrentUa = 100000;
 constexpr int32_t kMaxValidCurrentUa = 15000000;
 constexpr int64_t kMaxPlausibleChargeTimeSecs = 12LL * 60 * 60;
@@ -82,7 +91,8 @@ int32_t NormalizeVbusToUv(int32_t raw) {
     if (raw <= 0) {
         return 0;
     }
-    int64_t uv = (raw >= 1000000) ? static_cast<int64_t>(raw) : static_cast<int64_t>(raw) * 1000LL;
+    const int64_t uv =
+            (raw >= 1000000) ? static_cast<int64_t>(raw) : static_cast<int64_t>(raw) * 1000LL;
     if (uv < kMinValidVbusUv || uv > kMaxValidVbusUv) {
         return 0;
     }
@@ -90,7 +100,6 @@ int32_t NormalizeVbusToUv(int32_t raw) {
 }
 
 // Both sc8541_charger (cp_ibus) and Xiaomi's mtk_charger_framework (usb/*_current_now)
-// report mA on degas; accept either mA or uA if a kernel update changes units.
 int32_t NormalizeIbusToUa(int32_t raw) {
     if (raw <= 0) {
         return 0;
@@ -110,6 +119,50 @@ int32_t CurrentFromWattsAndUv(int32_t watts, int32_t voltage_uv) {
     ua = std::clamp<int64_t>(ua, kMinValidCurrentUa, kMaxValidCurrentUa);
     return static_cast<int32_t>(ua);
 }
+
+template <typename S>
+auto IsPathEmptyImpl(const S& s, int) -> decltype(s.empty(), bool()) {
+    return s.empty();
+}
+
+template <typename S>
+auto IsPathEmptyImpl(const S& s, long) -> decltype(s.isEmpty(), bool()) {
+    return s.isEmpty();
+}
+
+template <typename ConfigT>
+auto ConfigureBmsSohPathImpl(ConfigT* config, const char* path, int)
+        -> decltype(config->batteryStateOfHealthPath = path, void()) {
+    if (IsPathEmptyImpl(config->batteryStateOfHealthPath, 0) && access(path, R_OK) == 0) {
+        config->batteryStateOfHealthPath = path;
+    }
+}
+
+template <typename ConfigT>
+void ConfigureBmsSohPathImpl(ConfigT*, const char*, long) {}
+
+template <typename InfoT>
+auto ApplyBatterySohImpl(InfoT* info, int32_t soh, int)
+        -> decltype(info->batteryHealthData->batteryStateOfHealth = soh, void()) {
+    if (!info->batteryHealthData.has_value()) {
+        info->batteryHealthData.emplace();
+    }
+    const auto current = info->batteryHealthData->batteryStateOfHealth;
+    if (current <= 0 || current > 100) {
+        info->batteryHealthData->batteryStateOfHealth = soh;
+    }
+}
+
+template <typename InfoT>
+auto ApplyBatterySohImpl(InfoT* info, int32_t soh, long)
+        -> decltype(info->batteryStateOfHealth = soh, void()) {
+    if (info->batteryStateOfHealth <= 0 || info->batteryStateOfHealth > 100) {
+        info->batteryStateOfHealth = soh;
+    }
+}
+
+template <typename InfoT>
+void ApplyBatterySohImpl(InfoT*, int32_t, ...) {}
 
 class DegasHealth : public Health {
   public:
@@ -137,7 +190,23 @@ class DegasHealth : public Health {
                     HealthInfo::BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED;
         }
 
+        int32_t soh_pct = 0;
+        if (ReadInt32(kBmsSohPath, &soh_pct) && soh_pct >= 1 && soh_pct <= 100) {
+            ApplyBatterySohImpl(health_info, soh_pct, 0);
+        }
+
         if (!health_info->chargerAcOnline && !health_info->chargerUsbOnline) {
+            return;
+        }
+
+        int32_t input_suspend = 0;
+        if (ReadInt32(kBatteryInputSuspendPath, &input_suspend) && input_suspend != 0) {
+            health_info->maxChargingVoltageMicrovolts = 0;
+            health_info->maxChargingCurrentMicroamps = 0;
+            return;
+        }
+
+        if (health_info->batteryStatus == BatteryStatus::DISCHARGING) {
             return;
         }
 
@@ -185,14 +254,14 @@ class DegasHealth : public Health {
         }
         int32_t bat_v_uv = 0;
         if (ReadInt32(kBatteryVoltageNowPath, &raw_val) && raw_val > 0) {
-            if (raw_val >= 1000000 && raw_val <= kMaxValidVbusUv) {
+            if (raw_val >= kMinValidBatUv && raw_val <= kMaxValidBatUv) {
                 bat_v_uv = raw_val;
-            } else if (raw_val >= 2000 && raw_val <= 20000) {
+            } else if (raw_val >= kMinValidBatMv && raw_val <= kMaxValidBatMv) {
                 bat_v_uv = raw_val * 1000;
             }
         }
-        if (bat_v_uv == 0 && health_info->batteryVoltageMillivolts >= 2000 &&
-            health_info->batteryVoltageMillivolts <= 20000) {
+        if (bat_v_uv == 0 && health_info->batteryVoltageMillivolts >= kMinValidBatMv &&
+            health_info->batteryVoltageMillivolts <= kMaxValidBatMv) {
             bat_v_uv = health_info->batteryVoltageMillivolts * 1000;
         }
 
@@ -214,8 +283,8 @@ class DegasHealth : public Health {
             if (vbus_uv >= 4500000) {
                 live_v_uv = vbus_uv;
                 live_i_ua = static_cast<int32_t>(
-                        std::clamp<int64_t>((p_bat_uw * 1000000LL) / vbus_uv,
-                                            kMinValidCurrentUa, kMaxValidCurrentUa));
+                        std::clamp<int64_t>((p_bat_uw * 1000000LL) / vbus_uv, kMinValidCurrentUa,
+                                            kMaxValidCurrentUa));
             } else {
                 live_v_uv = bat_v_uv;
                 live_i_ua = bat_chg_ua;
@@ -234,9 +303,9 @@ class DegasHealth : public Health {
         std::string real_type;
         ReadTrimmedString(kUsbRealTypePath, &real_type);
 
-        const bool is_fast_adapter =
-                (apdo_max_w > 0) || (qc_type >= 1) || (real_type == "USB_PD") ||
-                (real_type == "HVCHG") || (real_type.rfind("USB_HVDCP", 0) == 0);
+        const bool is_fast_adapter = (apdo_max_w > 0) || (qc_type >= 1) ||
+                                     (real_type == "USB_PD") || (real_type == "HVCHG") ||
+                                     (real_type.rfind("USB_HVDCP", 0) == 0);
 
         int32_t cap_v_uv = (vbus_uv >= 4500000) ? vbus_uv : kDefaultVbusUv;
         int32_t cap_i_ua = 500000;
@@ -256,8 +325,9 @@ class DegasHealth : public Health {
             cap_i_ua = 1000000;
         }
 
-        const int64_t min_live_uw = is_fast_adapter ? 1000000LL : 500000LL;
-        if (live_v_uv > 0 && live_i_ua > 0 && live_p_uw >= min_live_uw) {
+        const int64_t cap_p_uw = (static_cast<int64_t>(cap_v_uv) * cap_i_ua) / 1000000LL;
+        if (health_info->batteryStatus == BatteryStatus::CHARGING && live_v_uv > 0 &&
+            live_i_ua > 0 && live_p_uw > cap_p_uw) {
             health_info->maxChargingVoltageMicrovolts = live_v_uv;
             health_info->maxChargingCurrentMicroamps =
                     std::clamp(live_i_ua, kMinValidCurrentUa, kMaxValidCurrentUa);
@@ -268,6 +338,7 @@ class DegasHealth : public Health {
         }
     }
 };
+
 }
 
 #if !CHARGER_FORCE_NO_UI
@@ -281,15 +352,21 @@ class ChargerCallbackImpl : public ChargerCallback {
 #endif
 
 int main(int argc, char** argv) {
+    const bool is_charger = (argc >= 2 && argv[1] != nullptr && argv[1] == kChargerArg);
 #ifdef __ANDROID_RECOVERY__
-    android::base::InitLogging(argv, android::base::KernelLogger);
+    android::base::InitLogging(argv, &android::base::KernelLogger);
+#else
+    if (is_charger) {
+        android::base::InitLogging(argv, &android::base::KernelLogger);
+    }
 #endif
 
     auto config = std::make_unique<healthd_config>();
     ::android::hardware::health::InitHealthdConfig(config.get());
+    ConfigureBmsSohPathImpl(config.get(), kBmsSohPath, 0);
     auto binder = ndk::SharedRefBase::make<DegasHealth>(kInstanceName, std::move(config));
 
-    if (argc >= 2 && argv[1] == kChargerArg) {
+    if (is_charger) {
 #if !CHARGER_FORCE_NO_UI
         return ChargerModeMain(
                 binder,
