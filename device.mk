@@ -50,16 +50,16 @@ PRODUCT_PACKAGES += \
 
 # Audio
 PRODUCT_PACKAGES += \
-    android.hardware.audio.service.degas \
     android.hardware.audio.effect@7.0-impl \
+    android.hardware.audio.service.degas \
     android.hardware.bluetooth.audio-impl
 
 PRODUCT_PACKAGES += \
-    audio.primary.default \
     audio.bluetooth.default \
-    audio_policy.stub \
+    audio.primary.default \
     audio.r_submix.default \
-    audio.usb.default
+    audio.usb.default \
+    audio_policy.stub
 
 PRODUCT_PACKAGES += \
     MtkInCallService
@@ -96,8 +96,8 @@ PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.mediatek
 
 PRODUCT_PACKAGES += \
-    android.hardware.bluetooth_le.prebuilt.xml \
-    android.hardware.bluetooth.prebuilt.xml
+    android.hardware.bluetooth.prebuilt.xml \
+    android.hardware.bluetooth_le.prebuilt.xml
 
 # Camera
 PRODUCT_PACKAGES += \
@@ -123,6 +123,7 @@ PRODUCT_PACKAGES += \
     android.hardware.memtrack-service.mediatek
 
 PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/displayconfig/display_id_4627039422300187648.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_id_4627039422300187648.xml \
     frameworks/native/data/etc/android.hardware.opengles.aep.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.opengles.aep.xml
 
 PRODUCT_PACKAGES += \
@@ -174,9 +175,9 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     vendor.lineage.health-service.default
 
-$(call soong_config_set,lineage_health,charging_control_charging_path,/sys/class/power_supply/battery/input_suspend)
-$(call soong_config_set,lineage_health,charging_control_charging_enabled,0)
 $(call soong_config_set,lineage_health,charging_control_charging_disabled,1)
+$(call soong_config_set,lineage_health,charging_control_charging_enabled,0)
+$(call soong_config_set,lineage_health,charging_control_charging_path,/sys/class/power_supply/battery/input_suspend)
 $(call soong_config_set_bool,lineage_health,charging_control_supports_bypass,false)
 
 # IFAA manager
@@ -204,8 +205,8 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init/init.recovery.mt6897.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.mt6897.rc
 
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/idc/goodix_ts.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/goodix_ts.idc \
-    $(LOCAL_PATH)/configs/idc/focaltech_ts.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/focaltech_ts.idc
+    $(LOCAL_PATH)/configs/idc/focaltech_ts.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/focaltech_ts.idc \
+    $(LOCAL_PATH)/configs/idc/goodix_ts.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/goodix_ts.idc
 
 # Keymint
 PRODUCT_PACKAGES += \
@@ -334,8 +335,8 @@ PRODUCT_PACKAGES += \
     android.hardware.telephony.ims.prebuilt.xml
 
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.telephony.euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.xml \
-    frameworks/native/data/etc/android.hardware.telephony.euicc.mep.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.mep.xml
+    frameworks/native/data/etc/android.hardware.telephony.euicc.mep.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.mep.xml \
+    frameworks/native/data/etc/android.hardware.telephony.euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.xml
 
 ifneq ($(wildcard packages/apps/OpenEUICC/Android.bp),)
 PRODUCT_PACKAGES += \
@@ -392,8 +393,7 @@ PRODUCT_PACKAGES += \
 
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/thermal_info_config.json:$(TARGET_COPY_OUT_VENDOR)/etc/thermal_info_config.json \
-    $(LOCAL_PATH)/configs/thermald-devices.conf:$(TARGET_COPY_OUT_VENDOR)/etc/thermald-devices.conf \
-    $(LOCAL_PATH)/configs/displayconfig/display_id_4627039422300187648.xml:$(TARGET_COPY_OUT_VENDOR)/etc/displayconfig/display_id_4627039422300187648.xml
+    $(LOCAL_PATH)/configs/thermald-devices.conf:$(TARGET_COPY_OUT_VENDOR)/etc/thermald-devices.conf
 
 # Verified boot
 PRODUCT_PACKAGES += \
@@ -415,7 +415,7 @@ PRODUCT_PACKAGES += \
 $(call soong_config_set_bool,android_hardware_mediatek_usb,audio_accessory_supported,true)
 
 # Vibrator
-$(call soong_config_set, vibrator, vibratortargets, vibratoraidlV2target)
+$(call soong_config_set,vibrator,vibratortargets,vibratoraidlV2target)
 
 PRODUCT_PACKAGES += \
     vendor.qti.hardware.vibrator.service
@@ -434,9 +434,9 @@ PRODUCT_PACKAGES += \
     wpa_supplicant_degas.conf
 
 PRODUCT_PACKAGES += \
-    android.hardware.wifi.prebuilt.xml \
     android.hardware.wifi.direct.prebuilt.xml \
-    android.hardware.wifi.passpoint.prebuilt.xml
+    android.hardware.wifi.passpoint.prebuilt.xml \
+    android.hardware.wifi.prebuilt.xml
 
 $(call inherit-product-if-exists, vendor/xiaomi/degas/degas-vendor.mk)
 
