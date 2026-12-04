@@ -122,7 +122,6 @@ mtk-pmic-keys.ko
 mtk-kpd.ko
 regulator-vibrator.ko
 i2c-mt65xx.ko
-mtk_dramc.ko
 spi-mt65xx.ko
 mt6375.ko
 extdev_io_class.ko
