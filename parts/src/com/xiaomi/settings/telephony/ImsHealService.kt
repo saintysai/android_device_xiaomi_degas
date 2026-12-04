@@ -32,6 +32,7 @@ import android.util.Log
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ImsHealService : Service() {
     private class SubHealState(
@@ -58,15 +59,16 @@ class ImsHealService : Service() {
         }
 
         override fun onCallStateChanged(state: Int) {
+            if (destroyed) return
             if (state == TelephonyManager.CALL_STATE_IDLE) {
                 resumeChecksDeferredForCall()
             }
         }
     }
 
-    private lateinit var handlerThread: HandlerThread
-    private lateinit var handler: Handler
-    private lateinit var handlerExecutor: Executor
+    private var handlerThread: HandlerThread? = null
+    private var handler: Handler? = null
+    private var handlerExecutor: Executor? = null
 
     private var globalModeSanitized = false
     private val healedSubIds = mutableSetOf<Int>()
@@ -83,13 +85,16 @@ class ImsHealService : Service() {
     private val subscriptionsChangedListener =
         object : SubscriptionManager.OnSubscriptionsChangedListener() {
             override fun onSubscriptionsChanged() {
-                syncActiveSubscriptions()
+                if (!destroyed) {
+                    syncActiveSubscriptions()
+                }
             }
         }
 
     private val imsNetworkCallback =
         object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                if (destroyed) return
                 val cm = getSystemService(ConnectivityManager::class.java)
                 val caps = cm?.getNetworkCapabilities(network)
                 val subId = extractSubId(caps)
@@ -101,6 +106,7 @@ class ImsHealService : Service() {
                 network: Network,
                 networkCapabilities: NetworkCapabilities,
             ) {
+                if (destroyed) return
                 if (!networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_IMS)) {
                     return
                 }
@@ -110,6 +116,7 @@ class ImsHealService : Service() {
             }
 
             override fun onLost(network: Network) {
+                if (destroyed) return
                 val lostSubId = activeImsNetworks.remove(network)
                 if (DEBUG) Log.d(TAG, "IMS network lost (sub=$lostSubId)")
                 if (lostSubId != null) {
@@ -125,9 +132,12 @@ class ImsHealService : Service() {
     override fun onCreate() {
         super.onCreate()
         if (DEBUG) Log.d(TAG, "onCreate")
-        handlerThread = HandlerThread(TAG).apply { start() }
-        handler = Handler(handlerThread.looper)
-        handlerExecutor = Executor { runnable -> handler.post(runnable) }
+        val thread = HandlerThread(TAG).apply { start() }
+        val workerHandler = Handler(thread.looper)
+        val executor = Executor { runnable -> postToWorker { runnable.run() } }
+        handlerThread = thread
+        handler = workerHandler
+        handlerExecutor = executor
 
         val imsRequest =
             NetworkRequest.Builder()
@@ -135,19 +145,19 @@ class ImsHealService : Service() {
                 .build()
         runCatching {
             getSystemService(ConnectivityManager::class.java)?.let { cm ->
-                cm.registerNetworkCallback(imsRequest, imsNetworkCallback, handler)
+                cm.registerNetworkCallback(imsRequest, imsNetworkCallback, workerHandler)
                 imsCallbackRegistered = true
             }
         }.onFailure { e -> Log.w(TAG, "cannot register IMS network callback", e) }
 
         runCatching {
             getSystemService(SubscriptionManager::class.java)?.let { sm ->
-                sm.addOnSubscriptionsChangedListener(handlerExecutor, subscriptionsChangedListener)
+                sm.addOnSubscriptionsChangedListener(executor, subscriptionsChangedListener)
                 subListenerRegistered = true
             }
         }.onFailure { e -> Log.w(TAG, "cannot register subscriptions listener", e) }
 
-        handler.post { syncActiveSubscriptions() }
+        postToWorker { syncActiveSubscriptions() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -164,52 +174,115 @@ class ImsHealService : Service() {
             runCatching {
                 getSystemService(ConnectivityManager::class.java)
                     ?.unregisterNetworkCallback(imsNetworkCallback)
-            }
+            }.onFailure { e -> Log.w(TAG, "cannot unregister IMS network callback", e) }
             imsCallbackRegistered = false
         }
         if (subListenerRegistered) {
             runCatching {
                 getSystemService(SubscriptionManager::class.java)
                     ?.removeOnSubscriptionsChangedListener(subscriptionsChangedListener)
-            }
+            }.onFailure { e -> Log.w(TAG, "cannot remove subscriptions listener", e) }
             subListenerRegistered = false
         }
 
-        handler.removeCallbacksAndMessages(null)
+        val workerHandler = handler
+        val thread = handlerThread
+        workerHandler?.removeCallbacksAndMessages(null)
+        val radioRestored = AtomicBoolean(false)
         val teardownLatch = CountDownLatch(1)
         val posted =
-            handler.post {
-                try {
-                    for (state in trackedSubs.values) {
-                        runCatching {
-                            state.telephonyManager.unregisterTelephonyCallback(state.callback)
-                        }
+            if (workerHandler != null && thread != null && thread.isAlive) {
+                workerHandler.post {
+                    try {
+                        unregisterAllSubCallbacks()
+                        activeImsNetworks.clear()
+                        restoreRadioPower(toRestore, radioRestored)
+                    } finally {
+                        teardownLatch.countDown()
                     }
-                    trackedSubs.clear()
-                    activeImsNetworks.clear()
-                    for (tm in toRestore) {
-                        runCatching { tm.setRadioPower(true) }
-                            .onFailure { e ->
-                                Log.e(TAG, "cannot restore radio power on destroy", e)
-                            }
-                    }
-                } finally {
-                    teardownLatch.countDown()
                 }
+            } else {
+                false
             }
-        if (posted && toRestore.isNotEmpty()) {
-            runCatching { teardownLatch.await(DESTROY_RESTORE_WAIT_MS, TimeUnit.MILLISECONDS) }
-        } else if (!posted && toRestore.isNotEmpty()) {
-            for (tm in toRestore) {
-                runCatching { tm.setRadioPower(true) }
-                    .onFailure { e -> Log.e(TAG, "cannot restore radio power on destroy", e) }
+        if (posted) {
+            val completed =
+                try {
+                    teardownLatch.await(DESTROY_RESTORE_WAIT_MS, TimeUnit.MILLISECONDS)
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    Log.w(TAG, "interrupted while awaiting teardown", e)
+                    false
+                }
+            if (!completed && toRestore.isNotEmpty()) {
+                Log.w(TAG, "teardown wait incomplete; restoring radio power directly")
+                restoreRadioPower(toRestore, radioRestored)
             }
+        } else {
+            restoreRadioPower(toRestore, radioRestored)
         }
-        handlerThread.quitSafely()
+        thread?.quitSafely()
+        handlerExecutor = null
+        handler = null
+        handlerThread = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun postToWorker(action: () -> Unit): Boolean {
+        if (destroyed) return false
+        val thread = handlerThread ?: return false
+        val workerHandler = handler ?: return false
+        if (!thread.isAlive) return false
+        return workerHandler.post {
+            if (!destroyed) {
+                action()
+            }
+        }
+    }
+
+    private fun registerSubCallback(subId: Int, baseTm: TelephonyManager) {
+        if (destroyed || trackedSubs.containsKey(subId)) return
+        val executor = handlerExecutor ?: return
+        val tm = baseTm.createForSubscriptionId(subId)
+        val callback = SubTelephonyCallback(subId)
+        val checkRunnable = Runnable { evaluateSub(subId) }
+        val state = SubHealState(subId, tm, callback, checkRunnable)
+        state.lastServiceState = runCatching { tm.serviceState }.getOrNull()
+        runCatching { tm.registerTelephonyCallback(executor, callback) }
+            .onSuccess {
+                trackedSubs[subId] = state
+                if (DEBUG) Log.d(TAG, "Tracking sub $subId")
+                if (isOnLteOrNr(state.lastServiceState) && !hasImsNetworkForSub(subId)) {
+                    scheduleCheck(subId, INITIAL_CHECK_DELAY_MS)
+                }
+            }
+            .onFailure { e -> Log.w(TAG, "cannot register TelephonyCallback for sub $subId", e) }
+    }
+
+    private fun unregisterSubCallback(state: SubHealState) {
+        handler?.removeCallbacks(state.checkRunnable)
+        state.checkScheduled = false
+        runCatching { state.telephonyManager.unregisterTelephonyCallback(state.callback) }
+            .onFailure { e ->
+                Log.w(TAG, "cannot unregister TelephonyCallback for sub ${state.subId}", e)
+            }
+    }
+
+    private fun unregisterAllSubCallbacks() {
+        for (state in trackedSubs.values) {
+            unregisterSubCallback(state)
+        }
+        trackedSubs.clear()
+    }
+
+    private fun restoreRadioPower(tms: List<TelephonyManager>, restored: AtomicBoolean) {
+        if (tms.isEmpty() || !restored.compareAndSet(false, true)) return
+        for (tm in tms) {
+            runCatching { tm.setRadioPower(true) }
+                .onFailure { e -> Log.e(TAG, "cannot restore radio power on destroy", e) }
+        }
+    }
 
     private fun syncActiveSubscriptions() {
         if (destroyed) return
@@ -235,28 +308,13 @@ class ImsHealService : Service() {
         val removed = trackedSubs.keys.filter { it !in activeIds }
         for (subId in removed) {
             val state = trackedSubs.remove(subId) ?: continue
-            handler.removeCallbacks(state.checkRunnable)
-            runCatching { state.telephonyManager.unregisterTelephonyCallback(state.callback) }
+            unregisterSubCallback(state)
             healedSubIds.remove(subId)
             if (DEBUG) Log.d(TAG, "Stopped tracking removed sub $subId")
         }
 
         for (subId in activeIds) {
-            if (trackedSubs.containsKey(subId)) continue
-            val tm = baseTm.createForSubscriptionId(subId)
-            val callback = SubTelephonyCallback(subId)
-            val checkRunnable = Runnable { evaluateSub(subId) }
-            val state = SubHealState(subId, tm, callback, checkRunnable)
-            state.lastServiceState = runCatching { tm.serviceState }.getOrNull()
-            runCatching { tm.registerTelephonyCallback(handlerExecutor, callback) }
-                .onSuccess {
-                    trackedSubs[subId] = state
-                    if (DEBUG) Log.d(TAG, "Tracking sub $subId")
-                    if (isOnLteOrNr(state.lastServiceState) && !hasImsNetworkForSub(subId)) {
-                        scheduleCheck(subId, INITIAL_CHECK_DELAY_MS)
-                    }
-                }
-                .onFailure { e -> Log.w(TAG, "cannot register TelephonyCallback for sub $subId", e) }
+            registerSubCallback(subId, baseTm)
         }
     }
 
@@ -278,6 +336,7 @@ class ImsHealService : Service() {
     }
 
     private fun onImsAvailable(subId: Int?) {
+        if (destroyed) return
         if (subId != null) {
             trackedSubs[subId]?.let { resetSub(it) }
         } else {
@@ -288,7 +347,7 @@ class ImsHealService : Service() {
     }
 
     private fun resumeChecksDeferredForCall() {
-        if (isAnyCallActive()) return
+        if (destroyed || isAnyCallActive()) return
         for (state in trackedSubs.values) {
             if (!state.deferredForCall) continue
             state.deferredForCall = false
@@ -297,17 +356,18 @@ class ImsHealService : Service() {
     }
 
     private fun scheduleCheck(subId: Int, delayMs: Long) {
+        if (destroyed) return
+        val workerHandler = handler ?: return
         val state = trackedSubs[subId] ?: return
-        handler.removeCallbacks(state.checkRunnable)
-        state.checkScheduled = true
-        handler.postDelayed(state.checkRunnable, delayMs)
+        workerHandler.removeCallbacks(state.checkRunnable)
+        state.checkScheduled = workerHandler.postDelayed(state.checkRunnable, delayMs)
     }
 
     private fun resetSub(state: SubHealState) {
         if (state.strikes != 0 || state.attempts != 0 || state.checkScheduled) {
             if (DEBUG) Log.d(TAG, "sub ${state.subId} healthy/idle, clearing counters")
         }
-        handler.removeCallbacks(state.checkRunnable)
+        handler?.removeCallbacks(state.checkRunnable)
         state.checkScheduled = false
         state.deferredForCall = false
         state.strikes = 0
@@ -385,6 +445,7 @@ class ImsHealService : Service() {
     private fun poke(state: SubHealState): Boolean {
         val subId = state.subId
         val tm = state.telephonyManager
+        val workerHandler = handler ?: return false
         synchronized(radioLock) {
             if (destroyed) return false
             if (radioDownTms.isNotEmpty()) {
@@ -403,21 +464,32 @@ class ImsHealService : Service() {
                 return false
             }
         }
-        handler.postDelayed(
-            {
-                val toRestore =
-                    synchronized(radioLock) {
-                        if (destroyed) return@postDelayed
-                        radioDownTms.remove(subId)
-                    } ?: return@postDelayed
-                try {
-                    toRestore.setRadioPower(true)
-                } catch (e: Exception) {
-                    Log.e(TAG, "cannot power the radio back up for sub $subId", e)
-                }
-            },
-            POKE_GAP_MS,
-        )
+        val scheduled =
+            workerHandler.postDelayed(
+                {
+                    val toRestore =
+                        synchronized(radioLock) {
+                            if (destroyed) return@postDelayed
+                            radioDownTms.remove(subId)
+                        } ?: return@postDelayed
+                    try {
+                        toRestore.setRadioPower(true)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "cannot power the radio back up for sub $subId", e)
+                    }
+                },
+                POKE_GAP_MS,
+            )
+        if (!scheduled) {
+            val fallback = synchronized(radioLock) { radioDownTms.remove(subId) }
+            if (fallback != null) {
+                runCatching { fallback.setRadioPower(true) }
+                    .onFailure { e ->
+                        Log.e(TAG, "cannot power the radio back up for sub $subId", e)
+                    }
+            }
+            return false
+        }
         return true
     }
 
