@@ -2,6 +2,15 @@
      SPDX-FileCopyrightText: The LineageOS Project
      SPDX-License-Identifier: Apache-2.0
 -->
+<!--
+     Xiaomi 14T (degas, MT6897) Vendor VINTF Manifest — Android 16 (OS3.0.4.0.WNEMIXM)
+     - target-level="8" (PRODUCT_SHIPPING_API_LEVEL := 34) is mandatory for stock FCM-8 HALs.
+     - vendor.xiaomi.hw.touchfeature lives in ODM_MANIFEST_FILES (configs/vintf/touchfeature.xml).
+     - android.hardware.biometrics.face (v3) lives in configs/vintf/face.xml and is added ONLY
+       when TARGET_PROVIDES_FACE_UNLOCK_HAL := true (omitted on AxionOS 2.9).
+     - android.hardware.health (v4 on A16) is declared via vintf_fragments in
+       health/android.hardware.health-service.degas.xml.
+-->
 <manifest version="7.0" type="device" target-level="8">
     <hal format="hidl">
         <name>android.hardware.audio</name>
@@ -19,11 +28,6 @@
         <fqname>@4.0::IMapper/default</fqname>
     </hal>
     <hal format="aidl">
-        <name>android.hardware.biometrics.face</name>
-        <version>3</version>
-        <fqname>IFace/default</fqname>
-    </hal>
-    <hal format="aidl">
         <name>android.hardware.radio.config</name>
         <version>2</version>
         <fqname>IRadioConfig/default</fqname>
@@ -36,6 +40,7 @@
     </hal>
     <hal format="aidl">
         <name>android.hardware.radio.ims</name>
+        <version>1</version>
         <fqname>IRadioIms/slot1</fqname>
         <fqname>IRadioIms/slot2</fqname>
     </hal>
@@ -65,6 +70,7 @@
     </hal>
     <hal format="aidl">
         <name>android.hardware.radio.sap</name>
+        <version>1</version>
         <fqname>ISap/slot1</fqname>
         <fqname>ISap/slot2</fqname>
     </hal>
@@ -88,29 +94,40 @@
     </hal>
     <hal format="aidl">
         <name>android.hardware.secure_element</name>
+        <version>1</version>
         <fqname>ISecureElement/SIM1</fqname>
         <fqname>ISecureElement/SIM2</fqname>
         <fqname>ISecureElement/eSE1</fqname>
     </hal>
     <hal format="aidl">
         <name>android.hardware.soundtrigger3</name>
+        <version>1</version>
         <fqname>ISoundTriggerHw/default</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.audio</name>
+        <version>1</version>
         <fqname>IMtkAudio/default</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.camera.atms</name>
+        <version>1</version>
         <fqname>IATMs/default</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.camera.bgservice</name>
+        <version>1</version>
         <fqname>IBGService/default</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.composer_ext</name>
+        <version>1</version>
         <fqname>IComposerExt/default</fqname>
+    </hal>
+    <hal format="aidl">
+        <name>vendor.mediatek.hardware.mmagent</name>
+        <version>1</version>
+        <fqname>IMMAgent/default</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.mtkradioex.data</name>
@@ -120,11 +137,13 @@
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.mtkradioex.ims</name>
+        <version>1</version>
         <fqname>IMtkRadioExIms/slot1</fqname>
         <fqname>IMtkRadioExIms/slot2</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.mtkradioex.messaging</name>
+        <version>1</version>
         <fqname>IMtkRadioExMessaging/slot1</fqname>
         <fqname>IMtkRadioExMessaging/slot2</fqname>
     </hal>
@@ -136,47 +155,62 @@
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.mtkradioex.network</name>
+        <version>1</version>
         <fqname>IMtkRadioExNetwork/slot1</fqname>
         <fqname>IMtkRadioExNetwork/slot2</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.mtkradioex.rcs</name>
+        <version>1</version>
         <fqname>IMtkRadioExRcs/slot1</fqname>
         <fqname>IMtkRadioExRcs/slot2</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.mtkradioex.sim</name>
+        <version>1</version>
         <fqname>IMtkRadioExSim/slot1</fqname>
         <fqname>IMtkRadioExSim/slot2</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.mtkradioex.voice</name>
+        <version>1</version>
         <fqname>IMtkRadioExVoice/slot1</fqname>
         <fqname>IMtkRadioExVoice/slot2</fqname>
     </hal>
     <hal format="aidl">
-        <name>vendor.mediatek.hardware.mmagent</name>
-        <fqname>IMMAgent/default</fqname>
-    </hal>
-    <hal format="aidl">
         <name>vendor.mediatek.hardware.nvram</name>
+        <version>1</version>
         <fqname>INvram/default</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.pq_aidl</name>
-        <version>6</version>
+        <version>7</version>
         <fqname>IPictureQuality_AIDL/default</fqname>
     </hal>
     <hal format="aidl">
         <name>vendor.mediatek.hardware.videotelephony</name>
+        <version>1</version>
         <fqname>IVideoTelephony/default</fqname>
     </hal>
     <hal format="aidl">
-        <name>vendor.xiaomi.hardware.aidlbgservice</name>
-        <fqname>IBGService/default</fqname>
+        <name>vendor.xiaomi.hardware.fx.tunnel</name>
+        <version>1</version>
+        <fqname>IMiFxTunnel/default</fqname>
     </hal>
     <hal format="aidl">
-        <name>vendor.xiaomi.hardware.fx.tunnel</name>
-	<fqname>IMiFxTunnel/default</fqname>
+        <name>vendor.xiaomi.hardware.misys.common</name>
+        <version>3</version>
+        <fqname>IMiSysImpl/default</fqname>
+        <fqname>IHypSysIntl/default</fqname>
+    </hal>
+    <hal format="aidl">
+        <name>vendor.xiaomi.hardware.misys.core</name>
+        <version>1</version>
+        <fqname>IMiSysCore/default</fqname>
+    </hal>
+    <hal format="aidl">
+        <name>vendor.xiaomi.hardware.mtkblackbox</name>
+        <version>2</version>
+        <fqname>IMtkblackboxImpl/default</fqname>
     </hal>
 </manifest>
