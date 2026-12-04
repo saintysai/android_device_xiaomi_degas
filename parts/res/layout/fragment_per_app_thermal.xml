@@ -11,9 +11,12 @@
     android:paddingTop="@dimen/settingslib_expressive_space_extrasmall4">
 
     <LinearLayout
+        android:id="@+id/per_app_master_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_app_row"
+        android:clickable="true"
+        android:focusable="true"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
@@ -56,6 +59,7 @@
         android:background="@drawable/bg_search_bar"
         android:hint="@string/per_app_thermal_search_hint"
         android:imeOptions="actionDone"
+        android:importantForAutofill="no"
         android:inputType="text"
         android:maxLines="1"
         android:minHeight="44dp"

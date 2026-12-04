@@ -8,8 +8,11 @@ package com.xiaomi.settings.thermal
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.service.quicksettings.TileService
 import android.util.Log
+import com.xiaomi.settings.PartsPrefs
 import com.xiaomi.settings.R
 import java.io.File
 
@@ -17,8 +20,6 @@ object ThermalController {
     private const val TAG = "ThermalController"
     private val DEBUG = Log.isLoggable(TAG, Log.DEBUG)
 
-    private const val PREFS_NAME = "xiaomi_parts_prefs"
-    private const val PER_APP_PREFS_NAME = "xiaomi_parts_per_app_thermal"
     private const val KEY_THERMAL_PROFILE = "thermal_profile"
     private const val KEY_SMART_CHARGING_THERMAL = "smart_charging_thermal"
     private const val KEY_PER_APP_ENABLED = "per_app_thermal_enabled"
@@ -29,6 +30,8 @@ object ThermalController {
 
     private const val SCENARIO_CHARGE_SCREEN_OFF = 27
     private const val SCENARIO_CHARGE_SCREEN_ON = 0
+
+    @Volatile private var supportedCached = false
 
     enum class ThermalProfile(
         val scenario: Int,
@@ -52,56 +55,79 @@ object ThermalController {
                 entries.find { it.prefValue == value }
 
             fun fromGlobalPrefValue(value: String?): ThermalProfile =
-                globalEntries.find { it.prefValue == value } ?: PERFORMANCE
+                globalEntries.find { it.prefValue == value } ?: DEFAULT_BASELINE_PROFILE
 
             fun nextGlobal(current: ThermalProfile): ThermalProfile {
                 val idx = globalEntries.indexOf(current)
-                return if (idx < 0) PERFORMANCE else globalEntries[(idx + 1) % globalEntries.size]
+                return if (idx < 0) {
+                    DEFAULT_BASELINE_PROFILE
+                } else {
+                    globalEntries[(idx + 1) % globalEntries.size]
+                }
             }
         }
     }
 
-    private fun prefs(context: Context) =
-        context.createDeviceProtectedStorageContext()
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val DEFAULT_BASELINE_PROFILE: ThermalProfile = ThermalProfile.PERFORMANCE
 
-    private fun perAppPrefs(context: Context) =
-        context.createDeviceProtectedStorageContext()
-            .getSharedPreferences(PER_APP_PREFS_NAME, Context.MODE_PRIVATE)
+    fun warmSupported(): Boolean = isSupported()
 
-    fun isSupported(): Boolean = File(SCONFIG_NODE).exists()
+    fun isSupported(): Boolean {
+        if (supportedCached) return true
+        val exists = File(SCONFIG_NODE).exists()
+        if (exists) {
+            supportedCached = true
+        }
+        return exists
+    }
+
+    fun isActivelyCharging(context: Context): Boolean {
+        val batteryIntent =
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val status =
+            batteryIntent?.getIntExtra(
+                BatteryManager.EXTRA_STATUS,
+                BatteryManager.BATTERY_STATUS_UNKNOWN,
+            ) ?: BatteryManager.BATTERY_STATUS_UNKNOWN
+        return status == BatteryManager.BATTERY_STATUS_CHARGING
+    }
 
     fun getSelectedProfile(context: Context): ThermalProfile =
-        ThermalProfile.fromGlobalPrefValue(prefs(context).getString(KEY_THERMAL_PROFILE, null))
+        ThermalProfile.fromGlobalPrefValue(
+            PartsPrefs.main(context).getString(KEY_THERMAL_PROFILE, null)
+        )
 
     fun setSelectedProfile(context: Context, profile: ThermalProfile) {
-        val target = if (profile.isGlobal) profile else ThermalProfile.PERFORMANCE
-        prefs(context).edit().putString(KEY_THERMAL_PROFILE, target.prefValue).apply()
+        val target = if (profile.isGlobal) profile else DEFAULT_BASELINE_PROFILE
+        PartsPrefs.main(context).edit().putString(KEY_THERMAL_PROFILE, target.prefValue).apply()
         notifyConfigChanged(context)
         requestTileSync(context)
     }
 
     fun isSmartChargingThermalEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SMART_CHARGING_THERMAL, false)
+        PartsPrefs.main(context).getBoolean(KEY_SMART_CHARGING_THERMAL, false)
 
     fun setSmartChargingThermalEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_SMART_CHARGING_THERMAL, enabled).apply()
+        PartsPrefs.main(context).edit().putBoolean(KEY_SMART_CHARGING_THERMAL, enabled).apply()
         notifyConfigChanged(context)
+        requestTileSync(context)
     }
 
     fun isPerAppEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_PER_APP_ENABLED, false)
+        PartsPrefs.main(context).getBoolean(KEY_PER_APP_ENABLED, false)
 
     fun setPerAppEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_PER_APP_ENABLED, enabled).apply()
+        PartsPrefs.main(context).edit().putBoolean(KEY_PER_APP_ENABLED, enabled).apply()
         notifyConfigChanged(context)
     }
 
     fun getAppProfile(context: Context, packageName: String): ThermalProfile? =
-        ThermalProfile.fromPrefValue(perAppPrefs(context).getString(packageName, null))
+        ThermalProfile.fromPrefValue(
+            PartsPrefs.perAppThermal(context).getString(packageName, null)
+        )
 
     fun setAppProfile(context: Context, packageName: String, profile: ThermalProfile?) {
-        val editor = perAppPrefs(context).edit()
+        val editor = PartsPrefs.perAppThermal(context).edit()
         if (profile == null) {
             editor.remove(packageName)
         } else {
@@ -113,7 +139,7 @@ object ThermalController {
 
     fun getAllAppProfiles(context: Context): Map<String, ThermalProfile> {
         val result = HashMap<String, ThermalProfile>()
-        for ((pkg, raw) in perAppPrefs(context).all) {
+        for ((pkg, raw) in PartsPrefs.perAppThermal(context).all) {
             val profile = ThermalProfile.fromPrefValue(raw as? String) ?: continue
             result[pkg] = profile
         }
@@ -123,17 +149,17 @@ object ThermalController {
     fun getCustomizedAppCount(context: Context): Int = getAllAppProfiles(context).size
 
     fun prunePackages(context: Context, installedPackages: Set<String>) {
-        val current = perAppPrefs(context).all.keys
+        val current = PartsPrefs.perAppThermal(context).all.keys
         val stale = current.filter { it !in installedPackages }
         if (stale.isEmpty()) return
-        val editor = perAppPrefs(context).edit()
+        val editor = PartsPrefs.perAppThermal(context).edit()
         stale.forEach { editor.remove(it) }
         editor.apply()
         notifyConfigChanged(context)
     }
 
     fun clearAllAppProfiles(context: Context) {
-        perAppPrefs(context).edit().clear().apply()
+        PartsPrefs.perAppThermal(context).edit().clear().apply()
         notifyConfigChanged(context)
     }
 
@@ -172,6 +198,7 @@ object ThermalController {
             if (DEBUG) Log.d(TAG, "$SCONFIG_NODE not present, skipping")
             return false
         }
+        supportedCached = true
         val targetStr = scenario.toString()
         if (!force) {
             val current = runCatching { node.readText().trim() }.getOrNull()
@@ -195,6 +222,7 @@ object ThermalController {
     }
 
     private fun notifyConfigChanged(context: Context) {
+        ThermalService.startService(context)
         context.sendBroadcast(Intent(ACTION_CONFIG_CHANGED).setPackage(context.packageName))
     }
 }

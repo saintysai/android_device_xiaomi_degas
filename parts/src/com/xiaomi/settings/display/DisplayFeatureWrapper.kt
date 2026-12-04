@@ -22,11 +22,12 @@ object DisplayFeatureWrapper {
 
     @Volatile private var displayFeature: IDisplayFeature? = null
 
-    private val deathRecipient =
-        IBinder.DeathRecipient {
-            if (DEBUG) Log.d(TAG, "serviceDied")
+    @Synchronized
+    private fun clearIfSame(stale: IBinder) {
+        if (displayFeature?.asBinder() === stale) {
             displayFeature = null
         }
+    }
 
     @Synchronized
     private fun getDisplayFeature(): IDisplayFeature? =
@@ -43,7 +44,14 @@ object DisplayFeatureWrapper {
                         ?: return@runCatching null
                 val binder = Binder.allowBlocking(rawBinder)
                 IDisplayFeature.Stub.asInterface(binder)?.apply {
-                    asBinder().linkToDeath(deathRecipient, 0)
+                    val linkedBinder = asBinder()
+                    linkedBinder.linkToDeath(
+                        IBinder.DeathRecipient {
+                            if (DEBUG) Log.d(TAG, "serviceDied")
+                            clearIfSame(linkedBinder)
+                        },
+                        0,
+                    )
                 }
             }
                 .onSuccess { displayFeature = it }
@@ -51,7 +59,7 @@ object DisplayFeatureWrapper {
                 .getOrNull()
 
     fun setFeature(mode: Int, value: Int, cookie: Int) {
-        val displayFeature =
+        val service =
             getDisplayFeature()
                 ?: run {
                     Log.e(TAG, "displayFeature is null!")
@@ -59,10 +67,10 @@ object DisplayFeatureWrapper {
                 }
         if (DEBUG) Log.d(TAG, "setFeature: mode=$mode, value=$value, cookie=$cookie")
         try {
-            displayFeature.setFeature(/*displayId*/ 0, mode, value, cookie)
+            service.setFeature(/*displayId*/ 0, mode, value, cookie)
         } catch (e: DeadObjectException) {
             Log.w(TAG, "displayFeature service died during setFeature", e)
-            this.displayFeature = null
+            clearIfSame(service.asBinder())
         } catch (e: Exception) {
             Log.e(TAG, "setFeature failed!", e)
         }

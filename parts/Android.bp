@@ -17,4 +17,14 @@ android_app {
         "androidx.recyclerview_recyclerview",
         "vendor.xiaomi.hardware.displayfeature_aidl-V2-java",
     ],
+    required: [
+        "privapp-permissions-com.xiaomi.settings.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-com.xiaomi.settings.xml",
+    src: "permissions/privapp-permissions-com.xiaomi.settings.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
 }

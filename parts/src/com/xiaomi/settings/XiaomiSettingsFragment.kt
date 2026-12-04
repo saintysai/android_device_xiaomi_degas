@@ -6,6 +6,7 @@
 package com.xiaomi.settings
 
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.widget.Toast
 import androidx.preference.ListPreference
@@ -37,6 +38,13 @@ class XiaomiSettingsFragment :
     private var clearSpeakerPref: Preference? = null
 
     private lateinit var speakerCleaner: SpeakerCleaner
+
+    private val prefsListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            if (isAdded) {
+                syncPreferences()
+            }
+        }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.xiaomi_settings, rootKey)
@@ -98,15 +106,17 @@ class XiaomiSettingsFragment :
         updateDynamicSummaries()
     }
 
+    override fun onStart() {
+        super.onStart()
+        val context = requireContext()
+        PartsPrefs.main(context).registerOnSharedPreferenceChangeListener(prefsListener)
+        PartsPrefs.perAppThermal(context).registerOnSharedPreferenceChangeListener(prefsListener)
+        syncPreferences()
+    }
+
     override fun onResume() {
         super.onResume()
-        val context = requireContext()
-        aodBrightnessPref?.value = AodBrightnessController.getMode(context).prefValue
-        trueTonePref?.isChecked = DisplayFeatureController.isTrueToneEnabled(context)
-        thermalProfilePref?.value = ThermalController.getSelectedProfile(context).prefValue
-        smartChargingPref?.isChecked = ThermalController.isSmartChargingThermalEnabled(context)
-        touchPollingPref?.isChecked = TouchPollingController.isEnabled(context)
-        updateDynamicSummaries()
+        syncPreferences()
         if (!speakerCleaner.isRunning) {
             clearSpeakerPref?.setSummary(R.string.clear_speaker_summary)
         }
@@ -115,6 +125,25 @@ class XiaomiSettingsFragment :
     override fun onPause() {
         speakerCleaner.stop()
         super.onPause()
+    }
+
+    override fun onStop() {
+        val context = requireContext()
+        PartsPrefs.main(context).unregisterOnSharedPreferenceChangeListener(prefsListener)
+        PartsPrefs.perAppThermal(context).unregisterOnSharedPreferenceChangeListener(prefsListener)
+        super.onStop()
+    }
+
+    override fun onDestroyView() {
+        aodBrightnessPref = null
+        trueTonePref = null
+        thermalProfilePref = null
+        perAppThermalPref = null
+        smartChargingPref = null
+        touchPollingPref = null
+        touchTuningPref = null
+        clearSpeakerPref = null
+        super.onDestroyView()
     }
 
     override fun onDestroy() {
@@ -172,8 +201,18 @@ class XiaomiSettingsFragment :
         }
     }
 
+    private fun syncPreferences() {
+        val context = context ?: return
+        aodBrightnessPref?.value = AodBrightnessController.getMode(context).prefValue
+        trueTonePref?.isChecked = DisplayFeatureController.isTrueToneEnabled(context)
+        thermalProfilePref?.value = ThermalController.getSelectedProfile(context).prefValue
+        smartChargingPref?.isChecked = ThermalController.isSmartChargingThermalEnabled(context)
+        touchPollingPref?.isChecked = TouchPollingController.isEnabled(context)
+        updateDynamicSummaries()
+    }
+
     private fun updateDynamicSummaries() {
-        val context = requireContext()
+        val context = context ?: return
         val perAppEnabled = ThermalController.isPerAppEnabled(context)
         val count = ThermalController.getCustomizedAppCount(context)
         perAppThermalPref?.summary =
@@ -218,12 +257,18 @@ class XiaomiSettingsFragment :
                     }
                 },
             )
-        if (result == SpeakerCleaner.StartResult.BLOCKED_BY_HEADSET) {
-            Toast.makeText(
-                requireContext(),
-                R.string.clear_speaker_headset_blocked,
-                Toast.LENGTH_SHORT,
-            ).show()
+        when (result) {
+            SpeakerCleaner.StartResult.BLOCKED_BY_HEADSET -> {
+                Toast.makeText(
+                    requireContext(),
+                    R.string.clear_speaker_headset_blocked,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            SpeakerCleaner.StartResult.ALREADY_RUNNING -> {
+                clearSpeakerPref?.setSummary(R.string.clear_speaker_summary)
+            }
+            SpeakerCleaner.StartResult.STARTED -> Unit
         }
     }
 
