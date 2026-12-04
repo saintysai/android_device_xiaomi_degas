@@ -3,14 +3,14 @@ genfscon sysfs /class/smartpa/re25_calib                                        
 genfscon sysfs /kernel/smartpa                                                                           u:object_r:sysfs_chip_vendor:s0
 
 # Battery info
-genfscon sysfs /devices/platform/11cc2000.i2c/i2c-12/12-006c/power_supply                                u:object_r:sysfs_batteryinfo:s0
-genfscon sysfs /devices/platform/charger_gl/power_supply                                                 u:object_r:sysfs_batteryinfo:s0
-genfscon sysfs /devices/platform/11cc3000.i2c/i2c-13/13-006a/power_supply                                u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/11b72000.i2c/i2c-10/10-0055/power_supply                                u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/11b72000.i2c/i2c-10/10-0055/verify_digest                               u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/11b72000.i2c/i2c-10/10-006f/power_supply                                u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs /devices/platform/11cc2000.i2c/i2c-12/12-006c/power_supply                                u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs /devices/platform/11cc3000.i2c/i2c-13/13-006a/power_supply                                u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/11f01000.i2c/i2c-5/5-0034/11f01000.i2c:mt6375@34:chg/power_supply       u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/11f01000.i2c/i2c-5/5-0034/11f01000.i2c:mt6375@34:mtk-gauge/power_supply u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs /devices/platform/charger_gl/power_supply                                                 u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/pd-adapter/Charging_Adapter                                             u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/rt-pd-manager/typec/port0/data_role                                     u:object_r:sysfs_usb_nonplat:s0
 
@@ -22,8 +22,8 @@ genfscon sysfs /devices/platform/soc/13000000.mali/devfreq/13000000.mali        
 genfscon sysfs /devices/platform/soc/11e10000.dp-tx/extcon                                               u:object_r:sysfs_extcon:s0
 
 # Touch
-genfscon sysfs /devices/virtual/touch/touch_dev                                                          u:object_r:sysfs_touch:s0
 genfscon proc /tp_fw_version                                                                             u:object_r:proc_touch:s0
+genfscon sysfs /devices/virtual/touch/touch_dev                                                          u:object_r:sysfs_touch:s0
 
 # Vibrator
 genfscon sysfs /devices/platform/11d00000.i2c/i2c-0/0-005a                                               u:object_r:sysfs_vibrator:s0

@@ -4,13 +4,13 @@ type vendor_mi_thermald_exec, exec_type, file_type, vendor_file_type;
 init_daemon_domain(vendor_mi_thermald)
 
 r_dir_file(vendor_mi_thermald, sysfs)
+r_dir_file(vendor_mi_thermald, sysfs_thermal_sram)
 rw_dir_file(vendor_mi_thermald, sysfs_batteryinfo)
 rw_dir_file(vendor_mi_thermald, sysfs_gpu)
 rw_dir_file(vendor_mi_thermald, sysfs_leds)
 rw_dir_file(vendor_mi_thermald, sysfs_power_supply)
 rw_dir_file(vendor_mi_thermald, sysfs_therm)
 rw_dir_file(vendor_mi_thermald, sysfs_thermal)
-r_dir_file(vendor_mi_thermald, sysfs_thermal_sram)
 rw_dir_file(vendor_mi_thermald, vendor_sysfs_displayfeature)
 
 set_prop(vendor_mi_thermald, vendor_thermal_prop)

@@ -10,17 +10,15 @@ hal_server_domain(hal_misys_vendor_default, hal_misys_vendor)
 
 hal_client_domain(hal_misys_vendor_default, hal_misyscore)
 
-allow hal_misys_vendor_default self:capability { chown fsetid };
-
-allow hal_misys_vendor_default mnt_vendor_file:dir search;
 create_dir_file(hal_misys_vendor_default, persist_data_file)
 
-allow hal_misys_vendor_default vendor_misys_data_file:dir create_dir_perms;
-allow hal_misys_vendor_default vendor_misys_data_file:file { create_file_perms map };
-
-allow hal_misys_vendor_default appdomain_tmpfs:file { read write getattr setattr map open };
+allow hal_misys_vendor_default appdomain_tmpfs:file { getattr map open read setattr write };
+allow hal_misys_vendor_default mnt_vendor_file:dir search;
+allow hal_misys_vendor_default self:capability { chown fsetid };
 allow hal_misys_vendor_default tmpfs:dir search;
 allow hal_misys_vendor_default tmpfs:file rw_file_perms;
+allow hal_misys_vendor_default vendor_misys_data_file:dir create_dir_perms;
+allow hal_misys_vendor_default vendor_misys_data_file:file { create_file_perms map };
 
 get_prop(hal_misys_vendor_default, vendor_fingerprint_prop)
 get_prop(hal_misys_vendor_default, vendor_mtk_camera_prop)
