@@ -122,16 +122,26 @@ class SpeakerCleaner(context: Context) {
 
                     try {
                         if (audioManager != null) {
-                            audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
-                            deviceCallbackRegistered = true
+                            runCatching {
+                                audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+                                deviceCallbackRegistered = true
+                            }.onFailure { e ->
+                                Log.w(TAG, "Failed to register audio device callback", e)
+                            }
 
                             if (cancelRequested.get() || hasExternalHeadset(audioManager)) {
                                 return@Thread
                             }
 
-                            focusGranted =
-                                audioManager.requestAudioFocus(focusRequest) ==
-                                    AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                            val focusResult =
+                                runCatching { audioManager.requestAudioFocus(focusRequest) }
+                                    .onFailure { e -> Log.w(TAG, "Audio focus request failed", e) }
+                                    .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+                            focusGranted = focusResult == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                            if (!focusGranted) {
+                                Log.w(TAG, "Audio focus denied ($focusResult); aborting cleaner")
+                                return@Thread
+                            }
                             if (cancelRequested.get() || hasExternalHeadset(audioManager)) {
                                 return@Thread
                             }
@@ -143,8 +153,10 @@ class SpeakerCleaner(context: Context) {
                                     audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                                 }
                             val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxVol, 0)
-                            volumeRaised = true
+                            runCatching {
+                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxVol, 0)
+                                volumeRaised = true
+                            }.onFailure { e -> Log.w(TAG, "Failed to raise speaker volume", e) }
                         }
 
                         val chunkPcm = buildToneChunk()
@@ -154,6 +166,10 @@ class SpeakerCleaner(context: Context) {
                                 AudioFormat.CHANNEL_OUT_MONO,
                                 AudioFormat.ENCODING_PCM_16BIT,
                             )
+                        if (minBuf <= 0) {
+                            Log.e(TAG, "Invalid AudioTrack min buffer size: $minBuf")
+                            return@Thread
+                        }
                         val bufferBytes = maxOf(minBuf, chunkPcm.size * 2)
 
                         val builtTrack =
@@ -220,39 +236,32 @@ class SpeakerCleaner(context: Context) {
                             Log.e(TAG, "Speaker cleaning failed", e)
                         }
                     } finally {
-                        val trackToRelease =
-                            synchronized(trackLock) {
-                                val t = activeTrack ?: localTrack
-                                activeTrack = null
-                                t
-                            }
-                        if (trackToRelease != null) {
-                            try {
-                                if (
-                                    trackToRelease.state == AudioTrack.STATE_INITIALIZED &&
-                                        trackToRelease.playState == AudioTrack.PLAYSTATE_PLAYING
-                                ) {
-                                    runCatching {
-                                        trackToRelease.pause()
-                                        trackToRelease.flush()
-                                        trackToRelease.stop()
-                                    }
-                                }
-                            } finally {
-                                runCatching { trackToRelease.release() }
+                        synchronized(trackLock) {
+                            val trackToRelease = activeTrack ?: localTrack
+                            activeTrack = null
+                            localTrack = null
+                            if (trackToRelease != null) {
+                                stopTrackSafely(trackToRelease)
+                                releaseTrackSafely(trackToRelease)
                             }
                         }
                         if (audioManager != null) {
                             if (deviceCallbackRegistered) {
                                 runCatching {
                                     audioManager.unregisterAudioDeviceCallback(deviceCallback)
+                                }.onFailure { e ->
+                                    Log.w(TAG, "Failed to unregister audio device callback", e)
                                 }
                             }
                             if (volumeRaised && previousVolume >= 0) {
                                 restoreSpeakerVolumeSafely(audioManager, previousVolume)
                             }
                             if (focusGranted) {
-                                runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
+                                runCatching {
+                                    audioManager.abandonAudioFocusRequest(focusRequest)
+                                }.onFailure { e ->
+                                    Log.w(TAG, "Failed to abandon audio focus", e)
+                                }
                             }
                         }
                         workerThread = null
@@ -274,20 +283,57 @@ class SpeakerCleaner(context: Context) {
     fun stop() {
         cancelRequested.set(true)
         synchronized(trackLock) {
-            activeTrack?.let { track ->
-                runCatching {
-                    if (
-                        track.state == AudioTrack.STATE_INITIALIZED &&
-                            track.playState == AudioTrack.PLAYSTATE_PLAYING
-                    ) {
-                        track.pause()
-                        track.flush()
-                        track.stop()
-                    }
-                }
-            }
+            activeTrack?.let { stopTrackSafely(it) }
         }
         workerThread?.interrupt()
+    }
+
+    fun release() {
+        sessionId.incrementAndGet()
+        stop()
+        mainHandler.removeCallbacksAndMessages(null)
+        val audioManager = appContext.getSystemService(AudioManager::class.java) ?: return
+        if (!hasExternalHeadset(audioManager)) {
+            val savedVol = cancelPendingRestore(audioManager)
+            if (savedVol >= 0) {
+                runCatching {
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVol, 0)
+                }.onFailure { e -> Log.w(TAG, "Failed to restore speaker volume on release", e) }
+            }
+        }
+    }
+
+    private fun stopTrackSafely(track: AudioTrack) {
+        if (track.state != AudioTrack.STATE_INITIALIZED) return
+        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+            try {
+                track.pause()
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "AudioTrack pause failed", e)
+            }
+        }
+        if (track.playState != AudioTrack.PLAYSTATE_STOPPED) {
+            try {
+                track.flush()
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "AudioTrack flush failed", e)
+            }
+            try {
+                track.stop()
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "AudioTrack stop failed", e)
+            }
+        }
+    }
+
+    private fun releaseTrackSafely(track: AudioTrack) {
+        try {
+            track.release()
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "AudioTrack release failed", e)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "AudioTrack release failed", e)
+        }
     }
 
     private fun restoreSpeakerVolumeSafely(audioManager: AudioManager, speakerVolume: Int) {
