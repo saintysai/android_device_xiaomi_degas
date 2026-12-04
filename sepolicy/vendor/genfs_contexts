@@ -3,9 +3,6 @@ genfscon sysfs /class/smartpa/re25_calib                                        
 genfscon sysfs /kernel/smartpa                                                                           u:object_r:sysfs_chip_vendor:s0
 
 # Battery info
-# NOTE: the existing /devices/platform/charger/... entries below do NOT cover
-# charger_gl - genfscon is a plain path prefix match and the two diverge right
-# after "charger".
 genfscon sysfs /devices/platform/11cc2000.i2c/i2c-12/12-006c/power_supply                                u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/charger_gl/power_supply                                                 u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/11cc3000.i2c/i2c-13/13-006a/power_supply                                u:object_r:sysfs_batteryinfo:s0
@@ -15,12 +12,13 @@ genfscon sysfs /devices/platform/11b72000.i2c/i2c-10/10-006f/power_supply       
 genfscon sysfs /devices/platform/11f01000.i2c/i2c-5/5-0034/11f01000.i2c:mt6375@34:chg/power_supply       u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/11f01000.i2c/i2c-5/5-0034/11f01000.i2c:mt6375@34:mtk-gauge/power_supply u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/pd-adapter/Charging_Adapter                                             u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs /devices/platform/rt-pd-manager/typec/port0/data_role                                     u:object_r:sysfs_usb_nonplat:s0
 
 # Display
 genfscon sysfs /devices/virtual/mi_display/disp_feature/disp-DSI-0                                       u:object_r:vendor_sysfs_displayfeature:s0
 
-# DisplayPort audio (system_server reads the cable state; the allow already
-# exists in the MediaTek base policy, only this address is not labelled there)
+genfscon sysfs /devices/platform/soc/13000000.mali/devfreq/13000000.mali                                  u:object_r:sysfs_gpu:s0
+
 genfscon sysfs /devices/platform/soc/11e10000.dp-tx/extcon                                               u:object_r:sysfs_extcon:s0
 
 # Touch
@@ -33,12 +31,14 @@ genfscon sysfs /devices/platform/11d00000.i2c/i2c-0/0-005a                      
 # Wakeup (https://lkml.org/lkml/2019/8/6/1275)
 genfscon sysfs /devices/platform/10001000.consys/wakeup                                                                 u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11b70000.i2c/i2c-2/2-001a/wakeup                                                       u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11b71000.i2c/i2c-4/4-0010/wakeup                                                       u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11b71000.i2c/i2c-4/4-0036/wakeup                                                       u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11b72000.i2c/i2c-10/10-0055/power_supply/bms/wakeup                                    u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11b72000.i2c/i2c-10/10-006f/power_supply/cp_master/wakeup                              u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11cc0000.i2c/i2c-8/8-0010/wakeup                                                       u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/11cc2000.i2c/i2c-12/12-006c/power_supply/cp_master/wakeup                              u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11cc1000.i2c/i2c-9/9-0010/wakeup                                                       u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11cc2000.i2c/i2c-12/12-006c/power_supply/cp_master/wakeup                              u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/11cc3000.i2c/i2c-13/13-006a/power_supply/cp_slave/wakeup                               u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11d00000.i2c/i2c-0/0-005a/wakeup                                                       u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11f00000.i2c/i2c-3/3-0028/wakeup                                                       u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/11f01000.i2c/i2c-5/5-0034/11f01000.i2c:mt6375@34:adc/wakeup                            u:object_r:sysfs_wakeup:s0
@@ -51,16 +51,14 @@ genfscon sysfs /devices/platform/11f01000.i2c/i2c-5/5-0034/wakeup               
 genfscon sysfs /devices/platform/charger/power_supply/mtk-mst-hvdiv-chg/wakeup                                          u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/charger/power_supply/mtk-slv-hvdiv-chg/wakeup                                          u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/charger/power_supply/usb/wakeup                                                        u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/charger_gl/power_supply/mtk-master-charger/wakeup                                        u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/charger_gl/power_supply/mtk-mst-div-chg/wakeup                                           u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/charger_gl/power_supply/mtk-mst-hvdiv-chg/wakeup                                         u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/charger_gl/power_supply/mtk-slv-div-chg/wakeup                                           u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/charger_gl/power_supply/mtk-slv-hvdiv-chg/wakeup                                         u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/charger_gl/power_supply/usb/wakeup                                                       u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/11cc3000.i2c/i2c-13/13-006a/power_supply/cp_slave/wakeup                u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/11b71000.i2c/i2c-4/4-0010/wakeup                                        u:object_r:sysfs_wakeup:s0
-genfscon sysfs /devices/platform/gpio_keys/wakeup                                                        u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/charger_gl/power_supply/mtk-master-charger/wakeup                                      u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/charger_gl/power_supply/mtk-mst-div-chg/wakeup                                         u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/charger_gl/power_supply/mtk-mst-hvdiv-chg/wakeup                                       u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/charger_gl/power_supply/mtk-slv-div-chg/wakeup                                         u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/charger_gl/power_supply/mtk-slv-hvdiv-chg/wakeup                                       u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/charger_gl/power_supply/usb/wakeup                                                     u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/goodix_ts.0/wakeup                                                                     u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/gpio_keys/wakeup                                                                       u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/odm/odm:xiaomi_fingerprint/wakeup                                                      u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/soc/11012000.spi2/spi_master/spi2/spi2.0/wakeup                                        u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/soc/1cc04000.spmi/spmi-0/0-04/wakeup                                                   u:object_r:sysfs_wakeup:s0

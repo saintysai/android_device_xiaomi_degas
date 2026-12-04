@@ -1,0 +1,11 @@
+allow miuicamera_app vendor_hal_camera_bgservice:service_manager find;
+binder_call(miuicamera_app, mtk_hal_camera)
+binder_call(mtk_hal_camera, miuicamera_app)
+
+r_dir_file(miuicamera_app, sysfs_therm)
+r_dir_file(miuicamera_app, vendor_camera_data_file)
+
+typeattribute apusys_device mlstrustedobject;
+allow miuicamera_app apusys_device:chr_file { ioctl read write open };
+
+hal_client_domain(miuicamera_app, hal_misys_vendor)

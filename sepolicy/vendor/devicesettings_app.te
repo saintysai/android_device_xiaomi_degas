@@ -1,0 +1,13 @@
+hal_client_domain(devicesettings_app, vendor_hal_displayfeature)
+hal_client_domain(devicesettings_app, hal_touchfeature_xiaomi)
+
+allow devicesettings_app sysfs:dir search;
+allow devicesettings_app sysfs:lnk_file read;
+
+allow devicesettings_app vendor_sysfs_displayfeature:dir search;
+allow devicesettings_app vendor_sysfs_displayfeature:file rw_file_perms;
+allow devicesettings_app vendor_sysfs_displayfeature:lnk_file r_file_perms;
+
+allow devicesettings_app sysfs_therm:dir search;
+allow devicesettings_app sysfs_therm:file rw_file_perms;
+allow devicesettings_app sysfs_therm:lnk_file r_file_perms;

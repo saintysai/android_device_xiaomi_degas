@@ -6,5 +6,7 @@ init_daemon_domain(degas_backlight_sync)
 allow degas_backlight_sync vendor_shell_exec:file rx_file_perms;
 allow degas_backlight_sync vendor_toolbox_exec:file rx_file_perms;
 
-r_dir_file(degas_backlight_sync, sysfs)
-rw_dir_file(degas_backlight_sync, sysfs_leds)
+allow degas_backlight_sync sysfs:dir search;
+allow degas_backlight_sync sysfs_leds:dir search;
+allow degas_backlight_sync sysfs_leds:lnk_file read;
+allow degas_backlight_sync sysfs_leds:file rw_file_perms;
