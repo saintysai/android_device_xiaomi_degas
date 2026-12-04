@@ -10,6 +10,7 @@ import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
+import android.os.RemoteException
 import android.os.ServiceManager
 import android.util.Log
 
@@ -29,6 +30,9 @@ object TouchFeatureWrapper {
 
     const val TOUCH_ID_PRIMARY = 0
 
+    const val VALUE_DISABLE = 0
+    const val VALUE_ENABLE = 1
+
     const val MODE_TOUCH_GAME_MODE = 0
     const val MODE_TOUCH_UP_THRESHOLD = 2
     const val MODE_TOUCH_TOLERANCE = 3
@@ -37,6 +41,12 @@ object TouchFeatureWrapper {
     const val MODE_TOUCH_FOD_ENABLE = 10
     const val MODE_TOUCH_DOUBLETAP = 14
     const val MODE_TOUCH_GOODIX_REPORT_RATE = 202
+
+    val REPORT_RATE_MODES =
+        intArrayOf(MODE_TOUCH_REPORT_RATE, MODE_TOUCH_GOODIX_REPORT_RATE)
+
+    val TUNING_MODES =
+        intArrayOf(MODE_TOUCH_UP_THRESHOLD, MODE_TOUCH_TOLERANCE, MODE_TOUCH_EDGE_FILTER)
 
     @Volatile private var service: IBinder? = null
 
@@ -48,30 +58,36 @@ object TouchFeatureWrapper {
     }
 
     @Synchronized
-    private fun getService(): IBinder? =
-        service
-            ?: runCatching {
-                val rawBinder =
-                    ServiceManager.checkService(SERVICE)
-                        ?: if (Looper.myLooper() != Looper.getMainLooper()) {
-                            ServiceManager.waitForDeclaredService(SERVICE)
-                        } else {
-                            null
-                        }
-                        ?: return@runCatching null
-                val binder = Binder.allowBlocking(rawBinder)
-                binder.linkToDeath(
-                    IBinder.DeathRecipient {
-                        if (DEBUG) Log.d(TAG, "serviceDied")
-                        clearIfSame(binder)
-                    },
-                    0,
-                )
-                binder
+    private fun getService(): IBinder? {
+        service?.let { cached ->
+            if (cached.isBinderAlive) {
+                return cached
             }
-                .onSuccess { service = it }
-                .onFailure { e -> Log.e(TAG, "getService failed!", e) }
-                .getOrNull()
+            service = null
+        }
+        return runCatching {
+            val rawBinder =
+                ServiceManager.checkService(SERVICE)
+                    ?: if (Looper.myLooper() != Looper.getMainLooper()) {
+                        ServiceManager.waitForDeclaredService(SERVICE)
+                    } else {
+                        null
+                    }
+                    ?: return@runCatching null
+            val binder = Binder.allowBlocking(rawBinder)
+            binder.linkToDeath(
+                IBinder.DeathRecipient {
+                    if (DEBUG) Log.d(TAG, "serviceDied")
+                    clearIfSame(binder)
+                },
+                0,
+            )
+            binder
+        }
+            .onSuccess { service = it }
+            .onFailure { e -> Log.e(TAG, "getService failed", e) }
+            .getOrNull()
+    }
 
     fun setModeValueStatus(touchId: Int, mode: Int, value: Int): Int? =
         transact(TRANSACTION_SET_MODE_VALUE, touchId, mode, value)
@@ -84,6 +100,12 @@ object TouchFeatureWrapper {
         }
         return true
     }
+
+    fun setModeEnabled(
+        mode: Int,
+        enabled: Boolean,
+        touchId: Int = TOUCH_ID_PRIMARY,
+    ): Boolean = setModeValue(touchId, mode, if (enabled) VALUE_ENABLE else VALUE_DISABLE)
 
     fun getModeCurValue(touchId: Int, mode: Int): Int? =
         transact(TRANSACTION_GET_MODE_CUR_VALUE, touchId, mode)
@@ -111,33 +133,38 @@ object TouchFeatureWrapper {
     }
 
     private fun transact(code: Int, vararg args: Int): Int? {
-        val binder =
-            getService()
-                ?: run {
-                    Log.e(TAG, "touchfeature service is null!")
+        for (attempt in 0..1) {
+            val binder =
+                getService()
+                    ?: run {
+                        Log.e(TAG, "touchfeature service is null")
+                        return null
+                    }
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(DESCRIPTOR)
+                args.forEach { data.writeInt(it) }
+                if (!binder.transact(code, data, reply, 0)) {
+                    Log.e(TAG, "transact $code returned false")
                     return null
                 }
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        return try {
-            data.writeInterfaceToken(DESCRIPTOR)
-            args.forEach { data.writeInt(it) }
-            if (!binder.transact(code, data, reply, 0)) {
-                Log.e(TAG, "transact $code returned false")
+                reply.readException()
+                return if (reply.dataAvail() >= 4) reply.readInt() else 0
+            } catch (e: DeadObjectException) {
+                Log.w(TAG, "touchfeature service died during transact $code (attempt=$attempt)", e)
+                clearIfSame(binder)
+            } catch (e: RemoteException) {
+                Log.e(TAG, "transact $code remote error", e)
                 return null
+            } catch (e: RuntimeException) {
+                Log.e(TAG, "transact $code failed", e)
+                return null
+            } finally {
+                reply.recycle()
+                data.recycle()
             }
-            reply.readException()
-            if (reply.dataAvail() >= 4) reply.readInt() else 0
-        } catch (e: DeadObjectException) {
-            Log.w(TAG, "touchfeature service died during transact $code", e)
-            clearIfSame(binder)
-            null
-        } catch (e: Exception) {
-            Log.e(TAG, "transact $code failed!", e)
-            null
-        } finally {
-            reply.recycle()
-            data.recycle()
         }
+        return null
     }
 }

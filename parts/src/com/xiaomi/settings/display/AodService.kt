@@ -334,11 +334,7 @@ class AodService : Service() {
         }.getOrDefault(defaultValue)
 
     private fun setFodDetectionEnabled(enabled: Boolean) {
-        TouchFeatureWrapper.setModeValue(
-            TouchFeatureWrapper.TOUCH_ID_PRIMARY,
-            TouchFeatureWrapper.MODE_TOUCH_FOD_ENABLE,
-            if (enabled) 1 else 0,
-        )
+        TouchFeatureWrapper.setModeEnabled(TouchFeatureWrapper.MODE_TOUCH_FOD_ENABLE, enabled)
     }
 
     private fun targetIsHbm(): Boolean =

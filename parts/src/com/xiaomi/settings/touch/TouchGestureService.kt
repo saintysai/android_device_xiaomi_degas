@@ -7,7 +7,6 @@ package com.xiaomi.settings.touch
 
 import android.app.Service
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -19,27 +18,26 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.UserHandle
 import android.provider.Settings
-import android.service.quicksettings.TileService
 import android.util.Log
 import android.view.Display
 
 class TouchGestureService : Service() {
-    private lateinit var workerThread: HandlerThread
-    private lateinit var workerHandler: Handler
-    private lateinit var displayManager: DisplayManager
-    private var lastWasOn = true
+    private var workerThread: HandlerThread? = null
+    private var workerHandler: Handler? = null
+    private var displayManager: DisplayManager? = null
+    private var settingsObserver: ContentObserver? = null
 
-    private val settingsObserver by lazy {
-        object : ContentObserver(workerHandler) {
-            override fun onChange(selfChange: Boolean, uri: Uri?) = applyDoubleTapSetting()
-        }
-    }
+    private var observerRegistered = false
+    private var receiverRegistered = false
+    private var displayListenerRegistered = false
+    private var lastWasOn = true
+    @Volatile private var destroyed = false
 
     private val configReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val action = intent.action ?: return
-                workerHandler.post {
+                postToWorker {
                     when (action) {
                         TouchPollingController.ACTION_POLLING_CHANGED -> {
                             TouchPollingController.apply(this@TouchGestureService)
@@ -65,7 +63,7 @@ class TouchGestureService : Service() {
             override fun onDisplayRemoved(displayId: Int) {}
 
             override fun onDisplayChanged(displayId: Int) {
-                if (displayId != Display.DEFAULT_DISPLAY) return
+                if (destroyed || displayId != Display.DEFAULT_DISPLAY) return
                 val isOn = getDisplayState() == Display.STATE_ON
                 if (isOn == lastWasOn) return
                 lastWasOn = isOn
@@ -84,22 +82,37 @@ class TouchGestureService : Service() {
     override fun onCreate() {
         super.onCreate()
         if (DEBUG) Log.d(TAG, "onCreate")
-        workerThread = HandlerThread(TAG).apply { start() }
-        workerHandler = Handler(workerThread.looper)
+        val thread = HandlerThread(TAG).apply { start() }
+        val handler = Handler(thread.looper)
+        workerThread = thread
+        workerHandler = handler
         displayManager = getSystemService(DisplayManager::class.java)
 
-        contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(Settings.Secure.DOUBLE_TAP_TO_WAKE),
-            false,
-            settingsObserver,
-            UserHandle.USER_ALL,
-        )
-        contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(SETTING_DOZE_DOUBLE_TAP_GESTURE),
-            false,
-            settingsObserver,
-            UserHandle.USER_ALL,
-        )
+        val observer =
+            object : ContentObserver(handler) {
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                    if (!destroyed) {
+                        applyDoubleTapSetting()
+                    }
+                }
+            }
+        settingsObserver = observer
+        runCatching {
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DOUBLE_TAP_TO_WAKE),
+                false,
+                observer,
+                UserHandle.USER_ALL,
+            )
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(SETTING_DOZE_DOUBLE_TAP_GESTURE),
+                false,
+                observer,
+                UserHandle.USER_ALL,
+            )
+            observerRegistered = true
+        }.onFailure { e -> Log.w(TAG, "failed to register double tap observer", e) }
+
         val filter =
             IntentFilter().apply {
                 addAction(TouchPollingController.ACTION_POLLING_CHANGED)
@@ -107,10 +120,19 @@ class TouchGestureService : Service() {
                 addAction(TouchTuningController.ACTION_RESET_DEFAULTS)
                 addAction(Intent.ACTION_USER_SWITCHED)
             }
-        registerReceiver(configReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        displayManager.registerDisplayListener(displayListener, workerHandler)
+        runCatching {
+            registerReceiver(configReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            receiverRegistered = true
+        }.onFailure { e -> Log.w(TAG, "failed to register config receiver", e) }
 
-        workerHandler.post {
+        displayManager?.let { dm ->
+            runCatching {
+                dm.registerDisplayListener(displayListener, handler)
+                displayListenerRegistered = true
+            }.onFailure { e -> Log.w(TAG, "failed to register display listener", e) }
+        }
+
+        postToWorker {
             lastWasOn = getDisplayState() == Display.STATE_ON
             TouchTuningController.warmModeRanges()
             applyDoubleTapSetting()
@@ -120,35 +142,60 @@ class TouchGestureService : Service() {
             if (TouchTuningController.isGameModeEnabled(this)) {
                 TouchTuningController.apply(this)
             }
-            runCatching {
-                TileService.requestListeningState(
-                    this,
-                    ComponentName(this, TouchPollingTileService::class.java),
-                )
-            }
+            TouchPollingController.requestTileSync(this)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        workerHandler.post { applyDoubleTapSetting() }
+        postToWorker { applyDoubleTapSetting() }
         return START_STICKY
     }
 
     override fun onDestroy() {
-        runCatching { contentResolver.unregisterContentObserver(settingsObserver) }
-        runCatching { unregisterReceiver(configReceiver) }
-        runCatching { displayManager.unregisterDisplayListener(displayListener) }
-        workerHandler.removeCallbacksAndMessages(null)
-        workerThread.quitSafely()
+        destroyed = true
+        if (observerRegistered) {
+            settingsObserver?.let { observer ->
+                runCatching { contentResolver.unregisterContentObserver(observer) }
+                    .onFailure { e -> Log.w(TAG, "failed to unregister double tap observer", e) }
+            }
+            observerRegistered = false
+        }
+        if (receiverRegistered) {
+            runCatching { unregisterReceiver(configReceiver) }
+                .onFailure { e -> Log.w(TAG, "failed to unregister config receiver", e) }
+            receiverRegistered = false
+        }
+        if (displayListenerRegistered) {
+            runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+                .onFailure { e -> Log.w(TAG, "failed to unregister display listener", e) }
+            displayListenerRegistered = false
+        }
+        workerHandler?.removeCallbacksAndMessages(null)
+        workerThread?.quitSafely()
+        workerHandler = null
+        workerThread = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun postToWorker(action: () -> Unit): Boolean {
+        if (destroyed) return false
+        val thread = workerThread ?: return false
+        val handler = workerHandler ?: return false
+        if (!thread.isAlive) return false
+        return handler.post {
+            if (!destroyed) {
+                action()
+            }
+        }
+    }
+
     private fun getDisplayState(): Int =
-        displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_UNKNOWN
+        displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_UNKNOWN
 
     private fun applyDoubleTapSetting() {
+        if (destroyed) return
         val dt2w =
             Settings.Secure.getIntForUser(
                 contentResolver,
@@ -165,11 +212,7 @@ class TouchGestureService : Service() {
             ) != 0
         val enabled = dt2w || dozeDoubleTap
         if (DEBUG) Log.d(TAG, "double tap enabled=$enabled (dt2w=$dt2w, dozeDt2p=$dozeDoubleTap)")
-        TouchFeatureWrapper.setModeValue(
-            TouchFeatureWrapper.TOUCH_ID_PRIMARY,
-            TouchFeatureWrapper.MODE_TOUCH_DOUBLETAP,
-            if (enabled) 1 else 0,
-        )
+        TouchFeatureWrapper.setModeEnabled(TouchFeatureWrapper.MODE_TOUCH_DOUBLETAP, enabled)
     }
 
     companion object {

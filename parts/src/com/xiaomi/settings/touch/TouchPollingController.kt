@@ -29,6 +29,10 @@ object TouchPollingController {
         PartsPrefs.main(context).edit().putBoolean(KEY_HIGH_TOUCH_POLLING, enabled).apply()
         TouchGestureService.startService(context)
         context.sendBroadcast(Intent(ACTION_POLLING_CHANGED).setPackage(context.packageName))
+        requestTileSync(context)
+    }
+
+    fun requestTileSync(context: Context) {
         runCatching {
             TileService.requestListeningState(
                 context,
@@ -39,7 +43,8 @@ object TouchPollingController {
 
     fun apply(context: Context): Boolean {
         val enabled = isEnabled(context)
-        val arg = if (enabled) 1 else 0
+        val arg =
+            if (enabled) TouchFeatureWrapper.VALUE_ENABLE else TouchFeatureWrapper.VALUE_DISABLE
         if (DEBUG) Log.d(TAG, "apply highTouchPolling=$enabled")
 
         resolvedReportRateMode?.let { mode ->
@@ -50,35 +55,28 @@ object TouchPollingController {
             )
         }
 
-        val rc9 =
-            TouchFeatureWrapper.setModeValueStatus(
-                TouchFeatureWrapper.TOUCH_ID_PRIMARY,
-                TouchFeatureWrapper.MODE_TOUCH_REPORT_RATE,
-                arg,
-            )
-        if (rc9 != null && rc9 >= 0) {
-            resolvedReportRateMode = TouchFeatureWrapper.MODE_TOUCH_REPORT_RATE
-            return true
-        }
-        if (rc9 == null) {
-            return false
-        }
-
-        val rc202 =
-            TouchFeatureWrapper.setModeValueStatus(
-                TouchFeatureWrapper.TOUCH_ID_PRIMARY,
-                TouchFeatureWrapper.MODE_TOUCH_GOODIX_REPORT_RATE,
-                arg,
-            )
-        if (rc202 != null && rc202 >= 0) {
-            Log.i(TAG, "Mode 9 rejected (rc=$rc9); switched to Goodix report-rate mode 202")
-            resolvedReportRateMode = TouchFeatureWrapper.MODE_TOUCH_GOODIX_REPORT_RATE
-            return true
+        val results = ArrayList<Pair<Int, Int>>(TouchFeatureWrapper.REPORT_RATE_MODES.size)
+        for (mode in TouchFeatureWrapper.REPORT_RATE_MODES) {
+            val rc =
+                TouchFeatureWrapper.setModeValueStatus(
+                    TouchFeatureWrapper.TOUCH_ID_PRIMARY,
+                    mode,
+                    arg,
+                ) ?: return false
+            if (rc >= 0) {
+                if (mode != TouchFeatureWrapper.MODE_TOUCH_REPORT_RATE) {
+                    Log.i(TAG, "Selected fallback touch report-rate mode $mode")
+                }
+                resolvedReportRateMode = mode
+                return true
+            }
+            results.add(mode to rc)
         }
 
+        val summary = results.joinToString(", ") { (mode, rc) -> "mode $mode (rc=$rc)" }
         Log.w(
             TAG,
-            "High touch polling unsupported via mode 9 (rc=$rc9) and Goodix mode 202 (rc=$rc202); " +
+            "High touch polling unsupported via $summary; " +
                 "FocalTech panels bind report rate to Touch Game Mode",
         )
         return false
