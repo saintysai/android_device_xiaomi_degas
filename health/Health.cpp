@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -45,78 +46,135 @@ namespace {
 constexpr const char* kInstanceName = "default";
 constexpr std::string_view kChargerArg{"--charger"};
 
-constexpr const char* kUsbVoltageNowPath = "/sys/class/power_supply/usb/voltage_now";
-constexpr const char* kUsbInputCurrentNowPath = "/sys/class/power_supply/usb/input_current_now";
-constexpr const char* kUsbCurrentNowPath = "/sys/class/power_supply/usb/current_now";
-constexpr const char* kUsbApdoMaxPath = "/sys/class/power_supply/usb/apdo_max";
-constexpr const char* kUsbQuickChargeTypePath = "/sys/class/power_supply/usb/quick_charge_type";
-constexpr const char* kUsbRealTypePath = "/sys/class/power_supply/usb/real_type";
-constexpr const char* kCpMasterVbusPath = "/sys/class/power_supply/cp_master/cp_vbus";
-constexpr const char* kCpMasterIbusPath = "/sys/class/power_supply/cp_master/cp_ibus";
-constexpr const char* kCpSlaveIbusPath = "/sys/class/power_supply/cp_slave/cp_ibus";
-constexpr const char* kBatteryCurrentNowPath = "/sys/class/power_supply/battery/current_now";
-constexpr const char* kBatteryVoltageNowPath = "/sys/class/power_supply/battery/voltage_now";
-constexpr const char* kBatteryInputSuspendPath = "/sys/class/power_supply/battery/input_suspend";
-constexpr const char* kBmsSohPath = "/sys/class/power_supply/bms/soh";
+constexpr std::string_view kUsbVoltageNowPath = "/sys/class/power_supply/usb/voltage_now";
+constexpr std::string_view kUsbInputCurrentNowPath =
+        "/sys/class/power_supply/usb/input_current_now";
+constexpr std::string_view kUsbCurrentNowPath = "/sys/class/power_supply/usb/current_now";
+constexpr std::string_view kUsbApdoMaxPath = "/sys/class/power_supply/usb/apdo_max";
+constexpr std::string_view kUsbQuickChargeTypePath =
+        "/sys/class/power_supply/usb/quick_charge_type";
+constexpr std::string_view kUsbRealTypePath = "/sys/class/power_supply/usb/real_type";
+constexpr std::string_view kCpMasterVbusPath = "/sys/class/power_supply/cp_master/cp_vbus";
+constexpr std::string_view kCpMasterIbusPath = "/sys/class/power_supply/cp_master/cp_ibus";
+constexpr std::string_view kCpSlaveIbusPath = "/sys/class/power_supply/cp_slave/cp_ibus";
+constexpr std::string_view kBatteryCurrentNowPath = "/sys/class/power_supply/battery/current_now";
+constexpr std::string_view kBatteryVoltageNowPath = "/sys/class/power_supply/battery/voltage_now";
+constexpr std::string_view kBatteryInputSuspendPath =
+        "/sys/class/power_supply/battery/input_suspend";
+constexpr std::string_view kBmsSohPath = "/sys/class/power_supply/bms/soh";
 
-constexpr int32_t kMinValidVbusUv = 3000000;
-constexpr int32_t kMaxValidVbusUv = 22000000;
-constexpr int32_t kDefaultVbusUv = 5000000;
-constexpr int32_t kMinValidBatUv = 2000000;
-constexpr int32_t kMaxValidBatUv = 5500000;
+constexpr int64_t kMicroPerMilli = 1000LL;
+constexpr int64_t kMicroPerUnit = 1'000'000LL;
+
+constexpr int32_t kMinValidVbusUv = 3'000'000;
+constexpr int32_t kMaxValidVbusUv = 22'000'000;
+constexpr int32_t kDefaultVbusUv = 5'000'000;
+constexpr int32_t kMinNominalVbusUv = 4'500'000;
+constexpr int32_t kFastChargeVbusThresholdUv = 6'000'000;
+constexpr int32_t kDefaultFastVbusUv = 9'000'000;
+constexpr int32_t kHighPowerFastVbusUv = 11'000'000;
+
+constexpr int32_t kMinValidBatUv = 2'000'000;
+constexpr int32_t kMaxValidBatUv = 5'500'000;
 constexpr int32_t kMinValidBatMv = 2000;
 constexpr int32_t kMaxValidBatMv = 5500;
-constexpr int32_t kMinValidCurrentUa = 100000;
-constexpr int32_t kMaxValidCurrentUa = 15000000;
+
+constexpr int32_t kIbusMaThreshold = 20000;
+constexpr int32_t kCpActiveThresholdUa = 200'000;
+constexpr int32_t kMinValidCurrentUa = 100'000;
+constexpr int32_t kMaxValidCurrentUa = 15'000'000;
+constexpr int32_t kDefaultUsbCurrentUa = 500'000;
+constexpr int32_t kFloatChargerCurrentUa = 1'000'000;
+constexpr int32_t kAcChargerCurrentUa = 1'500'000;
+
+constexpr int32_t kDesignCapacityMahThreshold = 100'000;
+constexpr uint32_t kMaxApdoWatts = 200;
+constexpr int32_t kHighVoltageApdoThresholdW = 50;
+constexpr int32_t kQcHighWatts = 27;
+constexpr int32_t kFastAdapterDefaultWatts = 18;
+constexpr int32_t kFullBatteryLevel = 100;
+constexpr uint32_t kMinSohPercent = 1;
+constexpr uint32_t kMaxSohPercent = 100;
 constexpr int64_t kMaxPlausibleChargeTimeSecs = 12LL * 60 * 60;
 
-bool ReadTrimmedString(const char* path, std::string* out) {
+std::optional<std::string> readSysfsString(std::string_view path) {
     std::string content;
-    if (!android::base::ReadFileToString(path, &content, true)) {
-        return false;
+    if (!android::base::ReadFileToString(std::string(path), &content, true)) {
+        return std::nullopt;
     }
-    *out = android::base::Trim(content);
-    return !out->empty();
+    std::string trimmed = android::base::Trim(content);
+    if (trimmed.empty()) {
+        return std::nullopt;
+    }
+    return trimmed;
 }
 
-bool ReadInt32(const char* path, int32_t* out) {
-    std::string content;
-    if (!ReadTrimmedString(path, &content)) {
-        return false;
+template <typename IntT = int32_t>
+std::optional<IntT> readSysfsInt(std::string_view path) {
+    const auto content = readSysfsString(path);
+    if (!content) {
+        return std::nullopt;
     }
-    return android::base::ParseInt(content, out);
+    IntT value{};
+    if (!android::base::ParseInt(*content, &value)) {
+        return std::nullopt;
+    }
+    return value;
 }
 
-int32_t NormalizeVbusToUv(int32_t raw) {
+template <typename UintT = uint32_t>
+std::optional<UintT> readSysfsUint(std::string_view path) {
+    const auto content = readSysfsString(path);
+    if (!content) {
+        return std::nullopt;
+    }
+    UintT value{};
+    if (!android::base::ParseUint(*content, &value)) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+constexpr int32_t clampCurrentUa(int64_t ua) {
+    return static_cast<int32_t>(std::clamp<int64_t>(ua, kMinValidCurrentUa, kMaxValidCurrentUa));
+}
+
+constexpr int32_t normalizeVoltageToUv(int32_t raw, int32_t minUv, int32_t maxUv) {
     if (raw <= 0) {
         return 0;
     }
-    const int64_t uv =
-            (raw >= 1000000) ? static_cast<int64_t>(raw) : static_cast<int64_t>(raw) * 1000LL;
-    if (uv < kMinValidVbusUv || uv > kMaxValidVbusUv) {
-        return 0;
+    if (raw >= minUv && raw <= maxUv) {
+        return raw;
     }
-    return static_cast<int32_t>(uv);
+    const int64_t scaled = static_cast<int64_t>(raw) * kMicroPerMilli;
+    if (scaled >= minUv && scaled <= maxUv) {
+        return static_cast<int32_t>(scaled);
+    }
+    return 0;
 }
 
-int32_t NormalizeIbusToUa(int32_t raw) {
+constexpr int32_t normalizeCurrentToUa(int32_t raw, int32_t maThreshold, int32_t maxUa) {
     if (raw <= 0) {
         return 0;
     }
-    int64_t ua = (raw > 20000) ? static_cast<int64_t>(raw) : static_cast<int64_t>(raw) * 1000LL;
-    if (ua > kMaxValidCurrentUa) {
-        ua = kMaxValidCurrentUa;
-    }
-    return static_cast<int32_t>(ua);
+    const int64_t ua = (raw > maThreshold) ? static_cast<int64_t>(raw)
+                                           : static_cast<int64_t>(raw) * kMicroPerMilli;
+    return static_cast<int32_t>(std::min<int64_t>(ua, maxUa));
 }
 
-int32_t CurrentFromWattsAndUv(int32_t watts, int32_t voltage_uv) {
-    if (watts <= 0 || voltage_uv <= 0) {
+constexpr int64_t computePowerUw(int32_t voltageUv, int32_t currentUa) {
+    if (voltageUv <= 0 || currentUa <= 0) {
         return 0;
     }
-    int64_t ua = (static_cast<int64_t>(watts) * 1000000LL * 1000000LL) / voltage_uv;
-    ua = std::clamp<int64_t>(ua, kMinValidCurrentUa, kMaxValidCurrentUa);
-    return static_cast<int32_t>(ua);
+    return (static_cast<int64_t>(voltageUv) * currentUa) / kMicroPerUnit;
+}
+
+constexpr int32_t currentFromWattsAndUv(int32_t watts, int32_t voltageUv) {
+    if (watts <= 0 || voltageUv <= 0) {
+        return 0;
+    }
+    const int64_t ua = (static_cast<int64_t>(watts) * kMicroPerUnit * kMicroPerUnit) / voltageUv;
+    return clampCurrentUa(ua);
 }
 
 template <typename S>
@@ -174,14 +232,14 @@ class DegasHealth : public Health {
         }
 
         if (health_info->batteryFullChargeDesignCapacityUah > 0 &&
-            health_info->batteryFullChargeDesignCapacityUah < 100000) {
-            health_info->batteryFullChargeDesignCapacityUah *= 1000;
+            health_info->batteryFullChargeDesignCapacityUah < kDesignCapacityMahThreshold) {
+            health_info->batteryFullChargeDesignCapacityUah *= static_cast<int32_t>(kMicroPerMilli);
         }
 
         const int64_t charge_time_secs = health_info->batteryChargeTimeToFullNowSeconds;
         const bool bogus_zero_time = charge_time_secs == 0 &&
                                      health_info->batteryStatus == BatteryStatus::CHARGING &&
-                                     health_info->batteryLevel < 100;
+                                     health_info->batteryLevel < kFullBatteryLevel;
         if (charge_time_secs > kMaxPlausibleChargeTimeSecs ||
             charge_time_secs < HealthInfo::BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED ||
             bogus_zero_time) {
@@ -189,17 +247,17 @@ class DegasHealth : public Health {
                     HealthInfo::BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED;
         }
 
-        int32_t soh_pct = 0;
-        if (ReadInt32(kBmsSohPath, &soh_pct) && soh_pct >= 1 && soh_pct <= 100) {
-            ApplyBatterySohImpl(health_info, soh_pct, 0);
+        if (const auto soh_pct = readSysfsUint(kBmsSohPath);
+            soh_pct && *soh_pct >= kMinSohPercent && *soh_pct <= kMaxSohPercent) {
+            ApplyBatterySohImpl(health_info, static_cast<int32_t>(*soh_pct), 0);
         }
 
         if (!health_info->chargerAcOnline && !health_info->chargerUsbOnline) {
             return;
         }
 
-        int32_t input_suspend = 0;
-        if (ReadInt32(kBatteryInputSuspendPath, &input_suspend) && input_suspend != 0) {
+        if (const auto input_suspend = readSysfsInt(kBatteryInputSuspendPath);
+            input_suspend && *input_suspend != 0) {
             health_info->maxChargingVoltageMicrovolts = 0;
             health_info->maxChargingCurrentMicroamps = 0;
             return;
@@ -209,33 +267,38 @@ class DegasHealth : public Health {
             return;
         }
 
-        int32_t raw_val = 0;
-        int32_t cp_ibus_ua = 0;
-        if (ReadInt32(kCpMasterIbusPath, &raw_val) && raw_val > 0) {
-            cp_ibus_ua += NormalizeIbusToUa(raw_val);
+        int64_t cp_ibus_total_ua = 0;
+        if (const auto master_ibus = readSysfsInt(kCpMasterIbusPath);
+            master_ibus && *master_ibus > 0) {
+            cp_ibus_total_ua +=
+                    normalizeCurrentToUa(*master_ibus, kIbusMaThreshold, kMaxValidCurrentUa);
         }
-        if (ReadInt32(kCpSlaveIbusPath, &raw_val) && raw_val > 0) {
-            cp_ibus_ua += NormalizeIbusToUa(raw_val);
+        if (const auto slave_ibus = readSysfsInt(kCpSlaveIbusPath); slave_ibus && *slave_ibus > 0) {
+            cp_ibus_total_ua +=
+                    normalizeCurrentToUa(*slave_ibus, kIbusMaThreshold, kMaxValidCurrentUa);
         }
-        cp_ibus_ua = std::min(cp_ibus_ua, kMaxValidCurrentUa);
+        const int32_t cp_ibus_ua =
+                static_cast<int32_t>(std::min<int64_t>(cp_ibus_total_ua, kMaxValidCurrentUa));
 
         int32_t pmic_ibus_ua = 0;
-        if (ReadInt32(kUsbInputCurrentNowPath, &raw_val) && raw_val > 0) {
-            pmic_ibus_ua = NormalizeIbusToUa(raw_val);
-        } else if (ReadInt32(kUsbCurrentNowPath, &raw_val) && raw_val > 0) {
-            pmic_ibus_ua = NormalizeIbusToUa(raw_val);
+        if (const auto usb_in_curr = readSysfsInt(kUsbInputCurrentNowPath);
+            usb_in_curr && *usb_in_curr > 0) {
+            pmic_ibus_ua = normalizeCurrentToUa(*usb_in_curr, kIbusMaThreshold, kMaxValidCurrentUa);
+        } else if (const auto usb_curr = readSysfsInt(kUsbCurrentNowPath);
+                   usb_curr && *usb_curr > 0) {
+            pmic_ibus_ua = normalizeCurrentToUa(*usb_curr, kIbusMaThreshold, kMaxValidCurrentUa);
         }
 
-        const bool cp_active = (cp_ibus_ua > 200000);
+        const bool cp_active = (cp_ibus_ua > kCpActiveThresholdUa);
         const int32_t live_ibus_ua = cp_active ? cp_ibus_ua : pmic_ibus_ua;
 
         int32_t usb_vbus_uv = 0;
-        if (ReadInt32(kUsbVoltageNowPath, &raw_val)) {
-            usb_vbus_uv = NormalizeVbusToUv(raw_val);
+        if (const auto usb_vbus = readSysfsInt(kUsbVoltageNowPath)) {
+            usb_vbus_uv = normalizeVoltageToUv(*usb_vbus, kMinValidVbusUv, kMaxValidVbusUv);
         }
         int32_t cp_vbus_uv = 0;
-        if (ReadInt32(kCpMasterVbusPath, &raw_val)) {
-            cp_vbus_uv = NormalizeVbusToUv(raw_val);
+        if (const auto cp_vbus = readSysfsInt(kCpMasterVbusPath)) {
+            cp_vbus_uv = normalizeVoltageToUv(*cp_vbus, kMinValidVbusUv, kMaxValidVbusUv);
         }
         int32_t vbus_uv = 0;
         if (cp_active && cp_vbus_uv > 0) {
@@ -247,29 +310,21 @@ class DegasHealth : public Health {
         }
 
         int32_t bat_chg_ua = 0;
-        if (ReadInt32(kBatteryCurrentNowPath, &raw_val) && raw_val < 0 &&
-            raw_val > std::numeric_limits<int32_t>::min()) {
-            bat_chg_ua = std::min(-raw_val, kMaxValidCurrentUa);
+        if (const auto bat_curr = readSysfsInt(kBatteryCurrentNowPath);
+            bat_curr && *bat_curr < 0 && *bat_curr > std::numeric_limits<int32_t>::min()) {
+            bat_chg_ua = std::min(-(*bat_curr), kMaxValidCurrentUa);
         }
         int32_t bat_v_uv = 0;
-        if (ReadInt32(kBatteryVoltageNowPath, &raw_val) && raw_val > 0) {
-            if (raw_val >= kMinValidBatUv && raw_val <= kMaxValidBatUv) {
-                bat_v_uv = raw_val;
-            } else if (raw_val >= kMinValidBatMv && raw_val <= kMaxValidBatMv) {
-                bat_v_uv = raw_val * 1000;
-            }
+        if (const auto bat_v = readSysfsInt(kBatteryVoltageNowPath)) {
+            bat_v_uv = normalizeVoltageToUv(*bat_v, kMinValidBatUv, kMaxValidBatUv);
         }
         if (bat_v_uv == 0 && health_info->batteryVoltageMillivolts >= kMinValidBatMv &&
             health_info->batteryVoltageMillivolts <= kMaxValidBatMv) {
-            bat_v_uv = health_info->batteryVoltageMillivolts * 1000;
+            bat_v_uv = health_info->batteryVoltageMillivolts * static_cast<int32_t>(kMicroPerMilli);
         }
 
-        const int64_t p_in_uw = (vbus_uv > 0 && live_ibus_ua > 0)
-                                        ? (static_cast<int64_t>(vbus_uv) * live_ibus_ua) / 1000000LL
-                                        : 0;
-        const int64_t p_bat_uw = (bat_v_uv > 0 && bat_chg_ua > 0)
-                                         ? (static_cast<int64_t>(bat_v_uv) * bat_chg_ua) / 1000000LL
-                                         : 0;
+        const int64_t p_in_uw = computePowerUw(vbus_uv, live_ibus_ua);
+        const int64_t p_bat_uw = computePowerUw(bat_v_uv, bat_chg_ua);
 
         int32_t live_v_uv = 0;
         int32_t live_i_ua = 0;
@@ -279,11 +334,9 @@ class DegasHealth : public Health {
             live_i_ua = live_ibus_ua;
             live_p_uw = p_in_uw;
         } else if (p_bat_uw > 0) {
-            if (vbus_uv >= 4500000) {
+            if (vbus_uv >= kMinNominalVbusUv) {
                 live_v_uv = vbus_uv;
-                live_i_ua = static_cast<int32_t>(
-                        std::clamp<int64_t>((p_bat_uw * 1000000LL) / vbus_uv, kMinValidCurrentUa,
-                                            kMaxValidCurrentUa));
+                live_i_ua = clampCurrentUa((p_bat_uw * kMicroPerUnit) / vbus_uv);
             } else {
                 live_v_uv = bat_v_uv;
                 live_i_ua = bat_chg_ua;
@@ -292,48 +345,49 @@ class DegasHealth : public Health {
         }
 
         int32_t apdo_max_w = 0;
-        if (ReadInt32(kUsbApdoMaxPath, &raw_val) && raw_val > 0 && raw_val <= 200) {
-            apdo_max_w = raw_val;
+        if (const auto apdo = readSysfsUint(kUsbApdoMaxPath);
+            apdo && *apdo > 0 && *apdo <= kMaxApdoWatts) {
+            apdo_max_w = static_cast<int32_t>(*apdo);
         }
-        int32_t qc_type = 0;
-        if (ReadInt32(kUsbQuickChargeTypePath, &raw_val) && raw_val > 0) {
-            qc_type = raw_val;
+        uint32_t qc_type = 0;
+        if (const auto qc = readSysfsUint(kUsbQuickChargeTypePath); qc && *qc > 0) {
+            qc_type = *qc;
         }
-        std::string real_type;
-        ReadTrimmedString(kUsbRealTypePath, &real_type);
+        const std::string real_type = readSysfsString(kUsbRealTypePath).value_or(std::string{});
 
         const bool is_fast_adapter = (apdo_max_w > 0) || (qc_type >= 1) ||
                                      (real_type == "USB_PD") || (real_type == "HVCHG") ||
-                                     (real_type.rfind("USB_HVDCP", 0) == 0);
+                                     real_type.starts_with("USB_HVDCP");
 
-        int32_t cap_v_uv = (vbus_uv >= 4500000) ? vbus_uv : kDefaultVbusUv;
-        int32_t cap_i_ua = 500000;
+        int32_t cap_v_uv = (vbus_uv >= kMinNominalVbusUv) ? vbus_uv : kDefaultVbusUv;
+        int32_t cap_i_ua = kDefaultUsbCurrentUa;
 
         if (apdo_max_w > 0) {
-            cap_v_uv = (vbus_uv >= 6000000) ? vbus_uv : ((apdo_max_w >= 50) ? 11000000 : 9000000);
-            cap_i_ua = CurrentFromWattsAndUv(apdo_max_w, cap_v_uv);
+            cap_v_uv = (vbus_uv >= kFastChargeVbusThresholdUv)
+                               ? vbus_uv
+                               : ((apdo_max_w >= kHighVoltageApdoThresholdW) ? kHighPowerFastVbusUv
+                                                                             : kDefaultFastVbusUv);
+            cap_i_ua = currentFromWattsAndUv(apdo_max_w, cap_v_uv);
         } else if (qc_type >= 2) {
-            cap_v_uv = (vbus_uv >= 6000000) ? vbus_uv : 9000000;
-            cap_i_ua = CurrentFromWattsAndUv(27, cap_v_uv);
+            cap_v_uv = (vbus_uv >= kFastChargeVbusThresholdUv) ? vbus_uv : kDefaultFastVbusUv;
+            cap_i_ua = currentFromWattsAndUv(kQcHighWatts, cap_v_uv);
         } else if (is_fast_adapter) {
-            cap_v_uv = (vbus_uv >= 6000000) ? vbus_uv : 9000000;
-            cap_i_ua = CurrentFromWattsAndUv(18, cap_v_uv);
+            cap_v_uv = (vbus_uv >= kFastChargeVbusThresholdUv) ? vbus_uv : kDefaultFastVbusUv;
+            cap_i_ua = currentFromWattsAndUv(kFastAdapterDefaultWatts, cap_v_uv);
         } else if (real_type == "DCP" || real_type == "CDP" || health_info->chargerAcOnline) {
-            cap_i_ua = 1500000;
+            cap_i_ua = kAcChargerCurrentUa;
         } else if (real_type == "USB_FLOAT") {
-            cap_i_ua = 1000000;
+            cap_i_ua = kFloatChargerCurrentUa;
         }
 
-        const int64_t cap_p_uw = (static_cast<int64_t>(cap_v_uv) * cap_i_ua) / 1000000LL;
+        const int64_t cap_p_uw = computePowerUw(cap_v_uv, cap_i_ua);
         if (health_info->batteryStatus == BatteryStatus::CHARGING && live_v_uv > 0 &&
             live_i_ua > 0 && live_p_uw > cap_p_uw) {
             health_info->maxChargingVoltageMicrovolts = live_v_uv;
-            health_info->maxChargingCurrentMicroamps =
-                    std::clamp(live_i_ua, kMinValidCurrentUa, kMaxValidCurrentUa);
+            health_info->maxChargingCurrentMicroamps = clampCurrentUa(live_i_ua);
         } else {
             health_info->maxChargingVoltageMicrovolts = cap_v_uv;
-            health_info->maxChargingCurrentMicroamps =
-                    std::clamp(cap_i_ua, kMinValidCurrentUa, kMaxValidCurrentUa);
+            health_info->maxChargingCurrentMicroamps = clampCurrentUa(cap_i_ua);
         }
     }
 };
@@ -362,7 +416,7 @@ int main(int argc, char** argv) {
 
     auto config = std::make_unique<healthd_config>();
     ::android::hardware::health::InitHealthdConfig(config.get());
-    ConfigureBmsSohPathImpl(config.get(), kBmsSohPath, 0);
+    ConfigureBmsSohPathImpl(config.get(), std::string(kBmsSohPath).c_str(), 0);
     auto binder = ndk::SharedRefBase::make<DegasHealth>(kInstanceName, std::move(config));
 
     if (is_charger) {
