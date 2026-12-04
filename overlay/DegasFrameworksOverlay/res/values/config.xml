@@ -4,178 +4,44 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <resources>
-    <bool name="config_enableHapticTextHandle">true</bool>
+    <bool name="config_adaptive_sleep_available">true</bool>
+    <bool name="config_allow_ussd_over_ims">true</bool>
 
-    <bool name="config_automatic_brightness_available">true</bool>
-
-    <integer name="config_brightness_ramp_rate_fast">106</integer>
-    <integer name="config_brightness_ramp_rate_slow">61</integer>
-
-    <bool name="config_unplugTurnsOnScreen">true</bool>
-
-    <!-- Indicate available ColorDisplayManager.COLOR_MODE_xxx. -->
-    <integer-array name="config_availableColorModes">
-        <item>257</item> <!-- standard -->
-        <item>258</item> <!-- vivid -->
-        <item>256</item> <!-- saturated -->
-        <item>269</item> <!-- expert original -->
-        <item>268</item> <!-- expert P3 -->
-        <item>267</item> <!-- expert sRGB -->
+    <integer-array name="config_ambientBrighteningThresholds">
+        <item>400</item>
+        <item>300</item>
+        <item>250</item>
+        <item>200</item>
+        <item>200</item>
+        <item>200</item>
+        <item>200</item>
+        <item>200</item>
     </integer-array>
 
-    <bool name="config_suspendWhenScreenOffDueToProximity">true</bool>
+    <integer-array name="config_ambientDarkeningThresholds">
+        <item>600</item>
+        <item>500</item>
+        <item>450</item>
+        <item>400</item>
+        <item>400</item>
+        <item>400</item>
+        <item>400</item>
+        <item>400</item>
+    </integer-array>
 
-    <integer name="config_shutdownBatteryTemperature">580</integer>
-
-    <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.000854597</item>
-    <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">1.0</item>
-    <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.07496032</item>
-    <item name="config_screenBrightnessDimFloat" format="float" type="dimen">0.000854597</item>
-
-    <integer name="config_screenBrightnessDoze">5</integer>
-    <item name="config_screenBrightnessDozeFloat" format="float" type="dimen">0.019607844</item>
-
-    <string name="config_dozeComponent" translatable="false">com.android.systemui/com.android.systemui.doze.DozeService</string>
-    <bool name="config_dozeAlwaysOnDisplayAvailable">true</bool>
-
-    <string name="config_dozeUdfpsLongPressSensorType" translatable="false">org.degas.sensor.udfps_long_press</string>
-    <string name="config_dozeDoubleTapSensorType" translatable="false">org.degas.sensor.double_tap</string>
-
-    <integer name="config_autoBrightnessBrighteningLightDebounce">1000</integer>
-    <integer name="config_autoBrightnessDarkeningLightDebounce">1000</integer>
+    <integer-array name="config_ambientThresholdLevels">
+        <item>2</item>
+        <item>10</item>
+        <item>30</item>
+        <item>100</item>
+        <item>800</item>
+        <item>2000</item>
+        <item>4000</item>
+    </integer-array>
 
     <fraction name="config_autoBrightnessAdjustmentMaxGamma">300%</fraction>
-
-    <integer-array name="config_autoBrightnessLevels">
-        <item>1</item>
-        <item>2</item>
-        <item>3</item>
-        <item>4</item>
-        <item>5</item>
-        <item>6</item>
-        <item>7</item>
-        <item>8</item>
-        <item>9</item>
-        <item>10</item>
-        <item>11</item>
-        <item>12</item>
-        <item>13</item>
-        <item>14</item>
-        <item>15</item>
-        <item>16</item>
-        <item>17</item>
-        <item>18</item>
-        <item>19</item>
-        <item>20</item>
-        <item>21</item>
-        <item>22</item>
-        <item>23</item>
-        <item>24</item>
-        <item>25</item>
-        <item>26</item>
-        <item>27</item>
-        <item>28</item>
-        <item>29</item>
-        <item>30</item>
-        <item>35</item>
-        <item>40</item>
-        <item>45</item>
-        <item>50</item>
-        <item>55</item>
-        <item>60</item>
-        <item>65</item>
-        <item>70</item>
-        <item>75</item>
-        <item>80</item>
-        <item>85</item>
-        <item>90</item>
-        <item>95</item>
-        <item>100</item>
-        <item>120</item>
-        <item>140</item>
-        <item>160</item>
-        <item>180</item>
-        <item>200</item>
-        <item>220</item>
-        <item>240</item>
-        <item>260</item>
-        <item>280</item>
-        <item>300</item>
-        <item>320</item>
-        <item>340</item>
-        <item>360</item>
-        <item>380</item>
-        <item>400</item>
-        <item>420</item>
-        <item>440</item>
-        <item>460</item>
-        <item>480</item>
-        <item>500</item>
-        <item>600</item>
-        <item>700</item>
-        <item>900</item>
-        <item>1100</item>
-        <item>1300</item>
-        <item>1500</item>
-        <item>1700</item>
-        <item>1900</item>
-        <item>2000</item>
-        <item>2500</item>
-        <item>3000</item>
-        <item>3500</item>
-        <item>4000</item>
-        <item>4500</item>
-        <item>5000</item>
-        <item>5500</item>
-        <item>6000</item>
-        <item>6500</item>
-        <item>7000</item>
-        <item>7500</item>
-        <item>8000</item>
-        <item>8500</item>
-        <item>9000</item>
-        <item>9500</item>
-        <item>10000</item>
-        <item>10500</item>
-        <item>11000</item>
-        <item>11500</item>
-        <item>12000</item>
-        <item>12500</item>
-        <item>13000</item>
-        <item>13500</item>
-        <item>14000</item>
-        <item>14500</item>
-        <item>15000</item>
-        <item>16000</item>
-        <item>17000</item>
-        <item>18000</item>
-        <item>19000</item>
-        <item>20000</item>
-        <item>21000</item>
-        <item>22000</item>
-        <item>23000</item>
-        <item>24000</item>
-        <item>25000</item>
-        <item>26000</item>
-        <item>27000</item>
-        <item>28000</item>
-        <item>29000</item>
-        <item>30000</item>
-        <item>35000</item>
-        <item>40000</item>
-        <item>45000</item>
-        <item>50000</item>
-        <item>55000</item>
-        <item>60000</item>
-        <item>65000</item>
-        <item>70000</item>
-        <item>75000</item>
-        <item>80000</item>
-        <item>85000</item>
-        <item>90000</item>
-        <item>95000</item>
-        <item>100000</item>
-    </integer-array>
+    <integer name="config_autoBrightnessBrighteningLightDebounce">1000</integer>
+    <integer name="config_autoBrightnessDarkeningLightDebounce">1000</integer>
 
     <array name="config_autoBrightnessDisplayValuesNits">
         <item>3.5</item>
@@ -309,68 +175,196 @@
         <item>1600.0</item>
     </array>
 
-    <integer-array name="config_ambientThresholdLevels">
+    <integer-array name="config_autoBrightnessLevels">
+        <item>1</item>
         <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+        <item>6</item>
+        <item>7</item>
+        <item>8</item>
+        <item>9</item>
         <item>10</item>
+        <item>11</item>
+        <item>12</item>
+        <item>13</item>
+        <item>14</item>
+        <item>15</item>
+        <item>16</item>
+        <item>17</item>
+        <item>18</item>
+        <item>19</item>
+        <item>20</item>
+        <item>21</item>
+        <item>22</item>
+        <item>23</item>
+        <item>24</item>
+        <item>25</item>
+        <item>26</item>
+        <item>27</item>
+        <item>28</item>
+        <item>29</item>
         <item>30</item>
+        <item>35</item>
+        <item>40</item>
+        <item>45</item>
+        <item>50</item>
+        <item>55</item>
+        <item>60</item>
+        <item>65</item>
+        <item>70</item>
+        <item>75</item>
+        <item>80</item>
+        <item>85</item>
+        <item>90</item>
+        <item>95</item>
         <item>100</item>
-        <item>800</item>
-        <item>2000</item>
-        <item>4000</item>
-    </integer-array>
-
-    <integer-array name="config_ambientBrighteningThresholds">
-        <item>400</item>
+        <item>120</item>
+        <item>140</item>
+        <item>160</item>
+        <item>180</item>
+        <item>200</item>
+        <item>220</item>
+        <item>240</item>
+        <item>260</item>
+        <item>280</item>
         <item>300</item>
-        <item>250</item>
-        <item>200</item>
-        <item>200</item>
-        <item>200</item>
-        <item>200</item>
-        <item>200</item>
+        <item>320</item>
+        <item>340</item>
+        <item>360</item>
+        <item>380</item>
+        <item>400</item>
+        <item>420</item>
+        <item>440</item>
+        <item>460</item>
+        <item>480</item>
+        <item>500</item>
+        <item>600</item>
+        <item>700</item>
+        <item>900</item>
+        <item>1100</item>
+        <item>1300</item>
+        <item>1500</item>
+        <item>1700</item>
+        <item>1900</item>
+        <item>2000</item>
+        <item>2500</item>
+        <item>3000</item>
+        <item>3500</item>
+        <item>4000</item>
+        <item>4500</item>
+        <item>5000</item>
+        <item>5500</item>
+        <item>6000</item>
+        <item>6500</item>
+        <item>7000</item>
+        <item>7500</item>
+        <item>8000</item>
+        <item>8500</item>
+        <item>9000</item>
+        <item>9500</item>
+        <item>10000</item>
+        <item>10500</item>
+        <item>11000</item>
+        <item>11500</item>
+        <item>12000</item>
+        <item>12500</item>
+        <item>13000</item>
+        <item>13500</item>
+        <item>14000</item>
+        <item>14500</item>
+        <item>15000</item>
+        <item>16000</item>
+        <item>17000</item>
+        <item>18000</item>
+        <item>19000</item>
+        <item>20000</item>
+        <item>21000</item>
+        <item>22000</item>
+        <item>23000</item>
+        <item>24000</item>
+        <item>25000</item>
+        <item>26000</item>
+        <item>27000</item>
+        <item>28000</item>
+        <item>29000</item>
+        <item>30000</item>
+        <item>35000</item>
+        <item>40000</item>
+        <item>45000</item>
+        <item>50000</item>
+        <item>55000</item>
+        <item>60000</item>
+        <item>65000</item>
+        <item>70000</item>
+        <item>75000</item>
+        <item>80000</item>
+        <item>85000</item>
+        <item>90000</item>
+        <item>95000</item>
+        <item>100000</item>
     </integer-array>
 
-    <integer-array name="config_ambientDarkeningThresholds">
-        <item>600</item>
-        <item>500</item>
-        <item>450</item>
-        <item>400</item>
-        <item>400</item>
-        <item>400</item>
-        <item>400</item>
-        <item>400</item>
+    <bool name="config_automatic_brightness_available">true</bool>
+
+    <!-- Indicate available ColorDisplayManager.COLOR_MODE_xxx. -->
+    <integer-array name="config_availableColorModes">
+        <item>257</item> <!-- standard -->
+        <item>258</item> <!-- vivid -->
+        <item>256</item> <!-- saturated -->
+        <item>269</item> <!-- expert original -->
+        <item>268</item> <!-- expert P3 -->
+        <item>267</item> <!-- expert sRGB -->
     </integer-array>
+
+    <integer name="config_brightness_ramp_rate_fast">106</integer>
+    <integer name="config_brightness_ramp_rate_slow">61</integer>
+    <integer name="config_defaultPeakRefreshRate">144</integer>
+    <integer name="config_defaultRefreshRate">0</integer>
+    <bool name="config_device_volte_available">true</bool>
+    <bool name="config_device_vt_available">true</bool>
+    <bool name="config_device_wfc_ims_available">true</bool>
+    <bool name="config_dozeAlwaysOnDisplayAvailable">true</bool>
+    <bool name="config_dozeAlwaysOnEnabled">false</bool>
+    <string name="config_dozeComponent" translatable="false">com.android.systemui/com.android.systemui.doze.DozeService</string>
+    <string name="config_dozeDoubleTapSensorType" translatable="false">org.degas.sensor.double_tap</string>
+    <bool name="config_dozePulsePickup">true</bool>
+    <bool name="config_dozeSupportsAodWallpaper">true</bool>
+    <string name="config_dozeUdfpsLongPressSensorType" translatable="false">org.degas.sensor.udfps_long_press</string>
+    <bool name="config_enableBurnInProtection">true</bool>
+    <bool name="config_enableHapticTextHandle">true</bool>
+    <bool name="config_enableWcgMode">true</bool>
+    <bool name="config_enableWifiDisplay">true</bool>
+    <bool name="config_hotswapCapable">true</bool>
+    <string name="config_mainBuiltInDisplayCutout" translatable="false">M 0,0 H -30 V 138 H 30 V 0 H 0 Z</string>
+    <string name="config_mainDisplayShape" translatable="false">M105 0h1010s105 0 105 105v2502s0 105 -105 105h-1010s-105 0 -105 -105v-2502s0 -105 105 -105</string>
+    <integer name="config_num_physical_slots">2</integer>
+    <bool name="config_powerDecoupleAutoSuspendModeFromDisplay">true</bool>
+    <bool name="config_powerDecoupleInteractiveModeFromDisplay">true</bool>
 
     <integer-array name="config_screenBrighteningThresholds">
         <item>0</item>
     </integer-array>
+
+    <item name="config_screenBrightnessDimFloat" format="float" type="dimen">0.000854597</item>
+    <integer name="config_screenBrightnessDoze">5</integer>
+    <item name="config_screenBrightnessDozeFloat" format="float" type="dimen">0.019607844</item>
+    <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">0.07496032</item>
+    <item name="config_screenBrightnessSettingMaximumFloat" format="float" type="dimen">1.0</item>
+    <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.000854597</item>
 
     <integer-array name="config_screenDarkeningThresholds">
         <item>0</item>
     </integer-array>
 
     <bool name="config_showNavigationBar">true</bool>
-
-    <bool name="config_dozePulsePickup">true</bool>
-    <bool name="config_dozeAlwaysOnEnabled">false</bool>
-    <bool name="config_dozeSupportsAodWallpaper">true</bool>
-
-    <bool name="config_powerDecoupleAutoSuspendModeFromDisplay">true</bool>
-    <bool name="config_powerDecoupleInteractiveModeFromDisplay">true</bool>
-
-    <bool name="config_enableWifiDisplay">true</bool>
-
-    <bool name="config_useDevInputEventForAudioJack">true</bool>
-
-    <bool name="config_telephony5gStandalone">true</bool>
+    <integer name="config_shutdownBatteryTemperature">580</integer>
+    <bool name="config_spatial_audio_head_tracking_enabled_default">true</bool>
+    <bool name="config_supportDoubleTapWake">true</bool>
+    <bool name="config_suspendWhenScreenOffDueToProximity">true</bool>
     <bool name="config_telephony5gNonStandalone">true</bool>
-    <bool name="config_device_volte_available">true</bool>
-    <bool name="config_device_vt_available">true</bool>
-    <bool name="config_device_wfc_ims_available">true</bool>
-    <bool name="config_allow_ussd_over_ims">true</bool>
-
-    <integer name="config_num_physical_slots">2</integer>
-    <bool name="config_hotswapCapable">true</bool>
+    <bool name="config_telephony5gStandalone">true</bool>
 
     <string-array name="config_telephonyEuiccDeviceCapabilities" translatable="false">
         <item>gsm,9</item>
@@ -380,23 +374,11 @@
         <item>nr5gc,16</item>
         <item>eutran5gc,16</item>
     </string-array>
+
+    <bool name="config_unplugTurnsOnScreen">true</bool>
+    <bool name="config_useDevInputEventForAudioJack">true</bool>
+
     <integer-array name="non_removable_euicc_slots">
         <item>1</item>
     </integer-array>
-
-    <bool name="config_enableBurnInProtection">true</bool>
-
-    <string name="config_mainBuiltInDisplayCutout" translatable="false">M 0,0 H -30 V 138 H 30 V 0 H 0 Z</string>
-    <string name="config_mainDisplayShape" translatable="false">M105 0h1010s105 0 105 105v2502s0 105 -105 105h-1010s-105 0 -105 -105v-2502s0 -105 105 -105</string>
-
-    <integer name="config_defaultRefreshRate">0</integer>
-    <integer name="config_defaultPeakRefreshRate">144</integer>
-
-    <bool name="config_supportDoubleTapWake">true</bool>
-
-    <bool name="config_enableWcgMode">true</bool>
-
-    <bool name="config_adaptive_sleep_available">true</bool>
-
-    <bool name="config_spatial_audio_head_tracking_enabled_default">true</bool>
 </resources>
