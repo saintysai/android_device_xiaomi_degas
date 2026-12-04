@@ -1,5 +1,5 @@
 {
-    "provideLibs": [
-      "liboemcrypto.so"
-    ]
+  "provideLibs": [
+    "liboemcrypto.so"
+  ]
 }

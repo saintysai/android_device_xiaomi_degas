@@ -804,31 +804,6 @@
     {
       "PowerHint": "DISPLAY_INACTIVE",
       "Type": "EndHint",
-      "Value": "INTERACTION"
-    },
-    {
-      "PowerHint": "DISPLAY_INACTIVE",
-      "Type": "EndHint",
-      "Value": "LAUNCH"
-    },
-    {
-      "PowerHint": "DISPLAY_INACTIVE",
-      "Type": "EndHint",
-      "Value": "EXPENSIVE_RENDERING"
-    },
-    {
-      "PowerHint": "DISPLAY_INACTIVE",
-      "Type": "EndHint",
-      "Value": "GAME"
-    },
-    {
-      "PowerHint": "DISPLAY_INACTIVE",
-      "Type": "EndHint",
-      "Value": "GAME_LOADING"
-    },
-    {
-      "PowerHint": "DISPLAY_INACTIVE",
-      "Type": "EndHint",
       "Value": "APP_START"
     },
     {
@@ -844,7 +819,32 @@
     {
       "PowerHint": "DISPLAY_INACTIVE",
       "Type": "EndHint",
-      "Value": "UI_ANIMATION"
+      "Value": "EXPENSIVE_RENDERING"
+    },
+    {
+      "PowerHint": "DISPLAY_INACTIVE",
+      "Type": "EndHint",
+      "Value": "FLING"
+    },
+    {
+      "PowerHint": "DISPLAY_INACTIVE",
+      "Type": "EndHint",
+      "Value": "GAME"
+    },
+    {
+      "PowerHint": "DISPLAY_INACTIVE",
+      "Type": "EndHint",
+      "Value": "GAME_LOADING"
+    },
+    {
+      "PowerHint": "DISPLAY_INACTIVE",
+      "Type": "EndHint",
+      "Value": "INTERACTION"
+    },
+    {
+      "PowerHint": "DISPLAY_INACTIVE",
+      "Type": "EndHint",
+      "Value": "LAUNCH"
     },
     {
       "PowerHint": "DISPLAY_INACTIVE",
@@ -854,7 +854,7 @@
     {
       "PowerHint": "DISPLAY_INACTIVE",
       "Type": "EndHint",
-      "Value": "FLING"
+      "Value": "UI_ANIMATION"
     },
     {
       "PowerHint": "DISPLAY_INACTIVE",
@@ -877,31 +877,6 @@
     {
       "PowerHint": "DEVICE_IDLE",
       "Type": "EndHint",
-      "Value": "INTERACTION"
-    },
-    {
-      "PowerHint": "DEVICE_IDLE",
-      "Type": "EndHint",
-      "Value": "LAUNCH"
-    },
-    {
-      "PowerHint": "DEVICE_IDLE",
-      "Type": "EndHint",
-      "Value": "EXPENSIVE_RENDERING"
-    },
-    {
-      "PowerHint": "DEVICE_IDLE",
-      "Type": "EndHint",
-      "Value": "GAME"
-    },
-    {
-      "PowerHint": "DEVICE_IDLE",
-      "Type": "EndHint",
-      "Value": "GAME_LOADING"
-    },
-    {
-      "PowerHint": "DEVICE_IDLE",
-      "Type": "EndHint",
       "Value": "APP_START"
     },
     {
@@ -917,7 +892,32 @@
     {
       "PowerHint": "DEVICE_IDLE",
       "Type": "EndHint",
-      "Value": "UI_ANIMATION"
+      "Value": "EXPENSIVE_RENDERING"
+    },
+    {
+      "PowerHint": "DEVICE_IDLE",
+      "Type": "EndHint",
+      "Value": "FLING"
+    },
+    {
+      "PowerHint": "DEVICE_IDLE",
+      "Type": "EndHint",
+      "Value": "GAME"
+    },
+    {
+      "PowerHint": "DEVICE_IDLE",
+      "Type": "EndHint",
+      "Value": "GAME_LOADING"
+    },
+    {
+      "PowerHint": "DEVICE_IDLE",
+      "Type": "EndHint",
+      "Value": "INTERACTION"
+    },
+    {
+      "PowerHint": "DEVICE_IDLE",
+      "Type": "EndHint",
+      "Value": "LAUNCH"
     },
     {
       "PowerHint": "DEVICE_IDLE",
@@ -927,7 +927,7 @@
     {
       "PowerHint": "DEVICE_IDLE",
       "Type": "EndHint",
-      "Value": "FLING"
+      "Value": "UI_ANIMATION"
     },
     {
       "PowerHint": "GAME_LOADING",
