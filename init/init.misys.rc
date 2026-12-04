@@ -1,8 +1,8 @@
-on fs
+on post-fs
     mkdir /mnt/vendor/persist/misys 0755 system system
     mkdir /mnt/vendor/persist/camera 0775 system cameraserver
-
-on post-fs
+    chown system cameraserver /mnt/vendor/persist/camera
+    chmod 0775 /mnt/vendor/persist/camera
     start vendor.misys.common
 
 service vendor.misys.common /vendor/bin/hypsys_vendor

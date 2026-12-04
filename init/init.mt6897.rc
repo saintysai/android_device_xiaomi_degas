@@ -9,9 +9,10 @@ import /vendor/etc/init/hw/init.project.rc
 import /vendor/etc/init/hw/init.sensor_2_0.rc
 
 on init
-    # increase sysctl_rmem_max and sysctl_wmem_max values to 2M
     write /proc/sys/net/core/wmem_max 8388608
     write /proc/sys/net/core/rmem_max 8388608
+
+    write /sys/power/pm_freeze_timeout 2000
 
 # mount different fs start
 
@@ -33,12 +34,18 @@ on charger
     chmod 0660 /sys/power/wake_lock
     chmod 0660 /sys/power/wake_unlock
     chmod 0660 /sys/power/wakeup_count
-    write /sys/power/pm_freeze_timeout 2000
+
+    symlink /sys/devices/platform/11f01000.i2c/i2c-5/5-0034/11f01000.i2c:mt6375@34:mtk-gauge /dev/gauge
+
+    chown system system /sys/class/leds/lcd-backlight/brightness
+    chmod 0664 /sys/class/leds/lcd-backlight/brightness
 
     start fuelgauged
     start fuelgauged_nvram
 
 on fs
+    mkdir /mnt/vendor/mdota 0755 root system
+
     mount_all --early
 
     # mount rescue
@@ -74,42 +81,36 @@ on post-fs-data
     chmod 0771 /mnt/vendor/nvdata
     mkdir /mnt/vendor/nvdata/media 0771 media audio
 
-    #Create cct mount point
     mkdir /mnt/vendor/cct
     chown root system /mnt/vendor/cct
     chmod 0771 /mnt/vendor/cct
 
-    #Create NDD mount point
     mkdir /data/vendor/camera_dump
     chown root system /data/vendor/camera_dump
     chmod 0771 /data/vendor/camera_dump
 
-    #XIAOMI: Create camera directory for calibration file --start
     mkdir /data/vendor/camera
     chown root system /data/vendor/camera
     chmod 0771 /data/vendor/camera
 
     mkdir /data/vendor/camera/offlinelog 0770 cameraserver audio
     # for skynet
-    chmod 0666 /dev/camlog
-    #XIAOMI: Create camera directory for calibration file --end
+    chown system camera /dev/camlog
+    chmod 0660 /dev/camlog
 
     chmod 0755 /mnt/vendor/nvcfg/sensor
     chmod 0644 /mnt/vendor/nvcfg/sensor/gyro_cali.json
     chmod 0644 /mnt/vendor/nvcfg/sensor/gyro_bias.json
     chmod 0644 /mnt/vendor/nvcfg/sensor/ois_temp_cali.json
 
-    #Create imgsys mount point
     mkdir /data/vendor/imgsys_dump
     chown root system /data/vendor/imgsys_dump
     chmod 0771 /data/vendor/imgsys_dump
 
-    #Create ulog file mode
     mkdir /data/vendor/cam_ulog
     chown root system /data/vendor/cam_ulog
     chmod 0771 /data/vendor/cam_ulog
 
-    #Create flicker mount point
     mkdir /data/vendor/flicker
     chown root system /data/vendor/flicker
     chmod 0771 /data/vendor/flicker
@@ -117,14 +118,10 @@ on post-fs-data
     # Set SELinux security contexts on upgrade or policy update.
     restorecon_recursive /mnt/vendor/nvdata
 
-    #give system access to rfkill device node
     chmod 0660 /dev/rfkill
 
     # create for muxd pts device node , to operate without root
     mkdir /dev/radio 0770 radio radio
-
-    # create mdota to mount mcf_ota
-    mkdir /mnt/vendor/mdota 0755 root system
 
     # SCP log
     chmod 0660 /sys/class/misc/scp/scp_mobile_log
@@ -167,10 +164,8 @@ on post-fs-data
     chmod 0640 /dev/mml_pq
     chown system system /dev/mml_pq
 
-    #Enable MTU adjusting
     write /proc/sys/net/ipv4/tcp_mtu_probing 1
 
-    #v4l2 codec
     chmod 0660 /dev/video0
     chown media system /dev/video0
     chmod 0660 /dev/video1
@@ -189,10 +184,8 @@ on post-fs-data
     chown media media /dev/fm
 
     # JPEG
-    chmod 0666 /proc/mtk_jpeg
-
-    # almk
-    chmod 0440 /dev/mtk_almk
+    chown media camera /proc/mtk_jpeg
+    chmod 0660 /proc/mtk_jpeg
 
     # gz device
     chmod 0660 /dev/gz_kree
@@ -202,7 +195,6 @@ on post-fs-data
     chmod 0660 /dev/gz_ffa_dev
     chown system system /dev/gz_ffa_dev
 
-    #Camera
     chmod 0660 /dev/camera-pda
     chmod 0660 /dev/flashlight
     chmod 0666 /dev/apusys
@@ -214,10 +206,8 @@ on post-fs-data
     chown system camera /dev/apusys
     chown system camera /dev/mtk_ccd
 
-    #APU
     chmod 0644 /dev/apuext
 
-    #VOW
     chmod 0640 /dev/vow
     chown media media /dev/vow
 
@@ -227,24 +217,18 @@ on post-fs-data
     chmod 0660 /sys/devices/platform/interconnect/mmqos_hrt/mtk_mmqos_scen
     chown media media /sys/devices/platform/interconnect/mmqos_hrt/mtk_mmqos_scen
 
-    #usip
     chmod 0660 /dev/usip
     chown media media /dev/usip
 
-    #Thermal
-    mkdir /data/vendor/thermal/ 0775 system system
-
-    #MCUPM log
     chmod 0440 /dev/mcupm
     chown root system /dev/mcupm
 
-    #widevine driver node
     chmod 0660 /dev/drm_wv
     chown media system /dev/drm_wv
 
     # ADD: Audio_DataWhale
     chown system audio /dev/xlog
-    chmod 0666 /dev/xlog
+    chmod 0660 /dev/xlog
     # END Audio_DataWhale
 
 on early-boot
@@ -282,18 +266,6 @@ on boot
     chown root radio /proc/net/nf_conntrack_expect
     chown root radio /proc/net/netfilter/nfnetlink_log
     chown root radio /proc/net/netfilter/nfnetlink_queue
-
-    # Power Manager
-    write /sys/power/pm_freeze_timeout 2000
-
-# Mount mdota
-on property:ro.boot.slot_suffix=_a
-    # Set SELinux security contexts on upgrade or policy update.
-    mount ext4 /dev/block/by-name/mcf_ota_a /mnt/vendor/mdota ro wait noatime
-
-on property:ro.boot.slot_suffix=_b
-    # Set SELinux security contexts on upgrade or policy update.
-    mount ext4 /dev/block/by-name/mcf_ota_b /mnt/vendor/mdota ro wait noatime
 
 # reset mdmode when modem crash happens in ATM
 on property:vendor.mtk.md1.status=reset

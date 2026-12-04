@@ -4,9 +4,6 @@ on post-fs-data
     mkdir /data/vendor/log 0770 gps system
     mkdir /data/vendor/log/gps 0770 gps system
 
-    # GPS EMI
-    chmod 0660 /dev/gps_emi
-
     # WiFi
     mkdir /data/vendor/wifi 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa 0770 wifi wifi

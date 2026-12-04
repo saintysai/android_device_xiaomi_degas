@@ -216,4 +216,3 @@ mi_exception_log.ko
 mi_schedule.ko
 metis.ko
 unfairmem.ko
-scene_swappiness.ko
