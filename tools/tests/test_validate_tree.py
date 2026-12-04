@@ -1556,6 +1556,141 @@ ro.vendor.mtk_log_hide_gps=1
             self.assertTrue(any("nvram" in e["message"] for e in rec_errs), rec_errs)
             self.assertTrue(any("proinfo" in e["message"] for e in rec_errs), rec_errs)
 
+    def test_kotlin_delimiters_and_package_declarations(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = build_clean_tree(Path(td), profile="axion-2.9")
+            write_file(
+                root,
+                "parts/src/com/xiaomi/settings/display/Helper.kt",
+                (
+                    "@file:Suppress(\"DEPRECATION\")\n"
+                    "package com.xiaomi.settings.display\n"
+                    "class Helper {\n"
+                    "    fun ok(v: Int): String {\n"
+                    "        val s = \"{[(literal\"\n"
+                    "        val c = '{'\n"
+                    "        return s + c + v.toString()\n"
+                    "    }\n"
+                    "}\n"
+                ),
+            )
+            v_ok = self._run(root, profile="axion-2.9")
+            self.assertEqual(v_ok.errors, [], f"Unexpected errors on valid Kotlin source: {v_ok.errors}")
+            self.assertEqual(v_ok.warnings, [], f"Unexpected warnings on valid Kotlin source: {v_ok.warnings}")
+
+            write_file(
+                root,
+                "parts/src/com/xiaomi/settings/display/UnclosedBrace.kt",
+                "package com.xiaomi.settings.display\nclass UnclosedBrace {\n    fun broken() {\n}\n",
+            )
+            write_file(
+                root,
+                "parts/src/com/xiaomi/settings/display/BadParen.kt",
+                "package com.xiaomi.settings.display\nclass BadParen { fun f(a: Int)) {} }\n",
+            )
+            write_file(
+                root,
+                "parts/src/com/xiaomi/settings/display/BadComment.kt",
+                "package com.xiaomi.settings.display\n/* unclosed\nclass BadComment {}\n",
+            )
+            write_file(
+                root,
+                "parts/src/com/xiaomi/settings/display/NoPkg.kt",
+                "// package com.xiaomi.settings.display\nclass NoPkg {}\n",
+            )
+            write_file(
+                root,
+                "parts/src/com/xiaomi/settings/display/InvalidPkg.kt",
+                "package 123.bad\nclass InvalidPkg {}\n",
+            )
+            write_file(
+                root,
+                "parts/src/com/xiaomi/settings/display/WrongDir.kt",
+                "package com.xiaomi.settings.thermal\nclass WrongDir {}\n",
+            )
+            write_file(
+                root,
+                "parts/src/com/xiaomi/settings/display/DupPkg.kt",
+                "package com.xiaomi.settings.display\npackage com.xiaomi.settings.other\nclass DupPkg {}\n",
+            )
+            v_bad = self._run(root, profile="axion-2.9")
+            parts_errs = [e for e in v_bad.errors if e["stage"] == "stage07_xiaomiparts"]
+            msgs_by_path: dict[str, list[str]] = {}
+            for err in parts_errs:
+                msgs_by_path.setdefault(err["path"], []).append(err["message"])
+
+            self.assertTrue(
+                any("Unclosed delimiter" in m for m in msgs_by_path.get("parts/src/com/xiaomi/settings/display/UnclosedBrace.kt", [])),
+                msgs_by_path,
+            )
+            self.assertTrue(
+                any("Unbalanced delimiter ')'" in m for m in msgs_by_path.get("parts/src/com/xiaomi/settings/display/BadParen.kt", [])),
+                msgs_by_path,
+            )
+            self.assertTrue(
+                any("Unterminated block comment" in m for m in msgs_by_path.get("parts/src/com/xiaomi/settings/display/BadComment.kt", [])),
+                msgs_by_path,
+            )
+            self.assertTrue(
+                any("Missing package declaration" in m for m in msgs_by_path.get("parts/src/com/xiaomi/settings/display/NoPkg.kt", [])),
+                msgs_by_path,
+            )
+            self.assertTrue(
+                any("Invalid Kotlin package declaration '123.bad'" in m for m in msgs_by_path.get("parts/src/com/xiaomi/settings/display/InvalidPkg.kt", [])),
+                msgs_by_path,
+            )
+            self.assertTrue(
+                any("does not match directory path 'com.xiaomi.settings.display'" in m for m in msgs_by_path.get("parts/src/com/xiaomi/settings/display/WrongDir.kt", [])),
+                msgs_by_path,
+            )
+            self.assertTrue(
+                any("Multiple package declarations" in m for m in msgs_by_path.get("parts/src/com/xiaomi/settings/display/DupPkg.kt", [])),
+                msgs_by_path,
+            )
+
+    def test_cross_partition_prop_duplicate_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = build_clean_tree(Path(td), profile="axion-2.9")
+            base_vendor = (root / "vendor.prop").read_text(encoding="utf-8")
+            write_file(root, "vendor.prop", base_vendor + "ro.vendor.degas.sample=1\n")
+            write_file(root, "odm.prop", "ro.odm.degas.mode=fast\n")
+            write_file(root, "product.prop", "ro.product.degas.flag=true\n")
+            write_file(root, "system_ext.prop", "ro.system_ext.degas.tag=clean\n")
+            v_ok = self._run(root, profile="axion-2.9")
+            self.assertEqual(v_ok.errors, [], f"Unexpected errors on clean multi-partition props: {v_ok.errors}")
+            self.assertEqual(v_ok.warnings, [], f"Unexpected warnings on clean multi-partition props: {v_ok.warnings}")
+
+            write_file(
+                root,
+                "vendor.prop",
+                base_vendor + "ro.vendor.degas.sample=1\npersist.vendor.degas.dup=1\npersist.vendor.degas.dup=1\n",
+            )
+            write_file(root, "product.prop", "ro.vendor.degas.sample=2\n")
+            write_file(root, "system_ext.prop", "ro.odm.degas.mode=slow\n")
+            v_bad = self._run(root, profile="axion-2.9")
+            prop_errs = [e for e in v_bad.errors if e["check"] == "props"]
+            self.assertTrue(
+                any(
+                    e["path"].startswith("vendor.prop:") and "Duplicate property 'persist.vendor.degas.dup'" in e["message"]
+                    for e in prop_errs
+                ),
+                prop_errs,
+            )
+            self.assertTrue(
+                any(
+                    e["path"].startswith("product.prop:") and "Conflicting value for 'ro.vendor.degas.sample'" in e["message"]
+                    for e in prop_errs
+                ),
+                prop_errs,
+            )
+            self.assertTrue(
+                any(
+                    e["path"].startswith("system_ext.prop:") and "Conflicting value for 'ro.odm.degas.mode'" in e["message"]
+                    for e in prop_errs
+                ),
+                prop_errs,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
