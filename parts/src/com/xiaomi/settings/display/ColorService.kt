@@ -22,23 +22,21 @@ import android.util.Log
 import android.view.Display
 
 class ColorService : Service() {
-    private lateinit var workerThread: HandlerThread
-    private lateinit var workerHandler: Handler
-    private lateinit var displayManager: DisplayManager
+    private var workerThread: HandlerThread? = null
+    private var workerHandler: Handler? = null
+    private var displayManager: DisplayManager? = null
+    private var settingObserver: ContentObserver? = null
+
+    private var observerRegistered = false
+    private var receiverRegistered = false
+    private var displayListenerRegistered = false
+
     private var lastDisplayState = Display.STATE_UNKNOWN
     @Volatile private var isDozing = false
-
-    private val settingObserver by lazy {
-        object : ContentObserver(workerHandler) {
-            override fun onChange(selfChange: Boolean) {
-                if (DEBUG) Log.d(TAG, "SettingObserver: onChange")
-                setCurrentColorMode()
-            }
-        }
-    }
+    @Volatile private var destroyed = false
 
     private val restoreRunnable = Runnable {
-        if (isDozing || getDisplayState() != Display.STATE_ON) return@Runnable
+        if (destroyed || isDozing || getDisplayState() != Display.STATE_ON) return@Runnable
         if (DEBUG) Log.d(TAG, "Restoring color mode and True Tone")
         setCurrentColorMode()
         DisplayFeatureController.applyTrueTone(this)
@@ -51,7 +49,7 @@ class ColorService : Service() {
             override fun onDisplayRemoved(displayId: Int) {}
 
             override fun onDisplayChanged(displayId: Int) {
-                if (displayId != Display.DEFAULT_DISPLAY) return
+                if (destroyed || displayId != Display.DEFAULT_DISPLAY) return
                 updateDisplayState()
             }
         }
@@ -60,30 +58,56 @@ class ColorService : Service() {
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val action = intent.action ?: return
-                workerHandler.post { handleAction(action) }
+                postToWorker { handleAction(action) }
             }
         }
 
     override fun onCreate() {
         super.onCreate()
         if (DEBUG) Log.d(TAG, "onCreate")
-        workerThread = HandlerThread(TAG).apply { start() }
-        workerHandler = Handler(workerThread.looper)
+        val thread = HandlerThread(TAG).apply { start() }
+        val handler = Handler(thread.looper)
+        workerThread = thread
+        workerHandler = handler
         displayManager = getSystemService(DisplayManager::class.java)
-        contentResolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.DISPLAY_COLOR_MODE),
-            false,
-            settingObserver,
-            UserHandle.USER_ALL,
-        )
+
+        val observer =
+            object : ContentObserver(handler) {
+                override fun onChange(selfChange: Boolean) {
+                    if (destroyed) return
+                    if (DEBUG) Log.d(TAG, "SettingObserver: onChange")
+                    setCurrentColorMode()
+                }
+            }
+        settingObserver = observer
+        runCatching {
+            contentResolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.DISPLAY_COLOR_MODE),
+                false,
+                observer,
+                UserHandle.USER_ALL,
+            )
+            observerRegistered = true
+        }.onFailure { e -> Log.w(TAG, "failed to register color mode observer", e) }
+
         val filter =
             IntentFilter().apply {
                 addAction(DisplayFeatureController.ACTION_TRUE_TONE_CHANGED)
                 addAction(Intent.ACTION_USER_SWITCHED)
             }
-        registerReceiver(eventReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        displayManager.registerDisplayListener(displayListener, workerHandler)
-        workerHandler.post { updateDisplayState() }
+        runCatching {
+            registerReceiver(eventReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            receiverRegistered = true
+        }.onFailure { e -> Log.w(TAG, "failed to register event receiver", e) }
+
+        displayManager?.let { dm ->
+            runCatching {
+                dm.registerDisplayListener(displayListener, handler)
+                displayListenerRegistered = true
+            }.onFailure { e -> Log.w(TAG, "failed to register display listener", e) }
+        }
+
+        postToWorker { updateDisplayState() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -93,23 +117,53 @@ class ColorService : Service() {
 
     override fun onDestroy() {
         if (DEBUG) Log.d(TAG, "onDestroy")
-        runCatching { contentResolver.unregisterContentObserver(settingObserver) }
-        runCatching { unregisterReceiver(eventReceiver) }
-        runCatching { displayManager.unregisterDisplayListener(displayListener) }
-        workerHandler.removeCallbacksAndMessages(null)
-        workerThread.quitSafely()
+        destroyed = true
+        if (observerRegistered) {
+            settingObserver?.let { observer ->
+                runCatching { contentResolver.unregisterContentObserver(observer) }
+                    .onFailure { e -> Log.w(TAG, "failed to unregister color mode observer", e) }
+            }
+            observerRegistered = false
+        }
+        if (receiverRegistered) {
+            runCatching { unregisterReceiver(eventReceiver) }
+                .onFailure { e -> Log.w(TAG, "failed to unregister event receiver", e) }
+            receiverRegistered = false
+        }
+        if (displayListenerRegistered) {
+            runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+                .onFailure { e -> Log.w(TAG, "failed to unregister display listener", e) }
+            displayListenerRegistered = false
+        }
+        workerHandler?.removeCallbacksAndMessages(null)
+        workerThread?.quitSafely()
+        workerHandler = null
+        workerThread = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun postToWorker(action: () -> Unit): Boolean {
+        if (destroyed) return false
+        val thread = workerThread ?: return false
+        val handler = workerHandler ?: return false
+        if (!thread.isAlive) return false
+        return handler.post {
+            if (!destroyed) {
+                action()
+            }
+        }
+    }
+
     private fun getDisplayState(): Int =
-        displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_UNKNOWN
+        displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_UNKNOWN
 
     private fun isDozingState(state: Int): Boolean =
         state == Display.STATE_DOZE || state == Display.STATE_DOZE_SUSPEND
 
     private fun updateDisplayState() {
+        if (destroyed) return
         val state = getDisplayState()
         if (state == lastDisplayState) return
         val prevState = lastDisplayState
@@ -117,7 +171,7 @@ class ColorService : Service() {
         val nowDozing = isDozingState(state)
         if (DEBUG) Log.d(TAG, "display state $prevState -> $state (dozing=$nowDozing)")
 
-        workerHandler.removeCallbacks(restoreRunnable)
+        workerHandler?.removeCallbacks(restoreRunnable)
         when {
             nowDozing -> {
                 if (!isDozing) {
@@ -131,8 +185,8 @@ class ColorService : Service() {
                 if (prevState == Display.STATE_UNKNOWN) {
                     setCurrentColorMode()
                     DisplayFeatureController.applyTrueTone(this)
-                } else {
-                    workerHandler.postDelayed(restoreRunnable, AOD_RESTORE_DELAY_MS)
+                } else if (!destroyed) {
+                    workerHandler?.postDelayed(restoreRunnable, AOD_RESTORE_DELAY_MS)
                 }
             }
             else -> {
@@ -142,6 +196,7 @@ class ColorService : Service() {
     }
 
     private fun handleAction(action: String) {
+        if (destroyed) return
         if (DEBUG) Log.d(TAG, "handleAction: $action")
         when (action) {
             DisplayFeatureController.ACTION_TRUE_TONE_CHANGED -> {
@@ -159,8 +214,8 @@ class ColorService : Service() {
     }
 
     private fun setCurrentColorMode() {
-        if (isDozing) {
-            if (DEBUG) Log.d(TAG, "setCurrentColorMode: skip in doze")
+        if (destroyed || isDozing) {
+            if (DEBUG) Log.d(TAG, "setCurrentColorMode: skip in doze/destroyed")
             return
         }
         val colorMode =
@@ -187,26 +242,61 @@ class ColorService : Service() {
         val cookie: Int,
         val isExpert: Boolean = false,
     ) {
-        VIVID(258, 0, 2, 255),
-        SATURATED(256, 1, 2, 255),
-        STANDARD(257, 2, 2, 255),
-        ORIGINAL(269, 26, 1, 0, true),
-        P3(268, 26, 2, 0, true),
-        SRGB(267, 26, 3, 0, true);
+        VIVID(
+            258,
+            DisplayFeatureWrapper.MODE_COLOR_VIVID,
+            DisplayFeatureWrapper.VALUE_COLOR_DEFAULT,
+            DisplayFeatureWrapper.COOKIE_DEFAULT,
+        ),
+        SATURATED(
+            256,
+            DisplayFeatureWrapper.MODE_COLOR_SATURATED,
+            DisplayFeatureWrapper.VALUE_COLOR_DEFAULT,
+            DisplayFeatureWrapper.COOKIE_DEFAULT,
+        ),
+        STANDARD(
+            257,
+            DisplayFeatureWrapper.MODE_COLOR_STANDARD,
+            DisplayFeatureWrapper.VALUE_COLOR_DEFAULT,
+            DisplayFeatureWrapper.COOKIE_DEFAULT,
+        ),
+        ORIGINAL(
+            269,
+            DisplayFeatureWrapper.MODE_COLOR_EXPERT,
+            DisplayFeatureWrapper.VALUE_EXPERT_ORIGINAL,
+            DisplayFeatureWrapper.COOKIE_NONE,
+            true,
+        ),
+        P3(
+            268,
+            DisplayFeatureWrapper.MODE_COLOR_EXPERT,
+            DisplayFeatureWrapper.VALUE_EXPERT_P3,
+            DisplayFeatureWrapper.COOKIE_NONE,
+            true,
+        ),
+        SRGB(
+            267,
+            DisplayFeatureWrapper.MODE_COLOR_EXPERT,
+            DisplayFeatureWrapper.VALUE_EXPERT_SRGB,
+            DisplayFeatureWrapper.COOKIE_NONE,
+            true,
+        );
 
-        fun setCurrent() {
+        fun setCurrent(): Boolean {
             if (DEBUG) Log.d(TAG, "set current mode $this")
-            DisplayFeatureWrapper.setFeature(mode, value, cookie)
-            if (isExpert) {
-                DisplayFeatureWrapper.setFeature(EXPERT_MODE, EXPERT_VALUE, EXPERT_COOKIE)
+            var applied = DisplayFeatureWrapper.setFeature(mode, value, cookie)
+            if (applied && isExpert) {
+                applied =
+                    DisplayFeatureWrapper.setFeature(
+                        DisplayFeatureWrapper.MODE_COLOR_EXPERT,
+                        DisplayFeatureWrapper.VALUE_EXPERT_APPLY,
+                        DisplayFeatureWrapper.COOKIE_EXPERT_APPLY,
+                    )
             }
+            return applied
         }
 
         companion object {
-            private const val EXPERT_MODE = 26
-            private const val EXPERT_VALUE = 0
-            private const val EXPERT_COOKIE = 10
-
             fun fromId(id: Int): ColorMode? = entries.find { it.id == id }
         }
     }

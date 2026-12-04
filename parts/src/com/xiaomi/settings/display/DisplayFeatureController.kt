@@ -27,12 +27,12 @@ object DisplayFeatureController {
         context.sendBroadcast(Intent(ACTION_TRUE_TONE_CHANGED).setPackage(context.packageName))
     }
 
-    fun applyTrueTone(context: Context) {
+    fun applyTrueTone(context: Context): Boolean {
         val enabled = isTrueToneEnabled(context)
         if (DEBUG) Log.d(TAG, "applyTrueTone enabled=$enabled")
-        DisplayFeatureWrapper.setFeature(
+        return DisplayFeatureWrapper.setFeature(
             DisplayFeatureWrapper.MODE_TRUE_TONE,
-            if (enabled) 1 else 0,
+            if (enabled) DisplayFeatureWrapper.VALUE_ENABLE else DisplayFeatureWrapper.VALUE_DISABLE,
             DisplayFeatureWrapper.COOKIE_DEFAULT,
         )
     }
