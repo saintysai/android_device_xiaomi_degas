@@ -140,6 +140,223 @@ bool isTouchDevice(std::string_view name) {
     return false;
 }
 
+int pollNoIntr(pollfd* fds, nfds_t nfds) {
+    int ret;
+    do {
+        ret = poll(fds, nfds, -1);
+    } while (ret < 0 && errno == EINTR);
+    return ret;
+}
+
+int32_t queryMaxTouchX(int inputFd) {
+    input_absinfo absX{};
+    if (ioctlNoIntr(inputFd, EVIOCGABS(ABS_MT_POSITION_X), &absX) >= 0 && absX.maximum > 0) {
+        return absX.maximum;
+    }
+    return kDefaultMaxTouchX;
+}
+
+enum class TouchAction {
+    None,
+    FodPress,
+    DoubleTap,
+};
+
+struct TouchTapState {
+    int64_t tapMoveSlop{0};
+    int64_t doubleTapSlop{0};
+
+    std::array<int32_t, kMaxSlots> slotTrackingId{};
+    std::array<int32_t, kMaxSlots> slotX{};
+    std::array<int32_t, kMaxSlots> slotY{};
+    int currentSlot{0};
+    bool sawTrackingId{false};
+    bool btnTouch{false};
+
+    bool wasTouching{false};
+    bool hadMultiTouch{false};
+    bool hadFod{false};
+    bool frameHadFod{false};
+    bool fodKeyDown{false};
+    int64_t lastFodPressNs{0};
+    int64_t downTimeNs{0};
+    int32_t downX{0};
+    int32_t downY{0};
+    int32_t lastX{0};
+    int32_t lastY{0};
+
+    bool hasFirstTap{false};
+    int64_t firstTapDownNs{0};
+    int64_t firstTapUpNs{0};
+    int32_t firstTapX{0};
+    int32_t firstTapY{0};
+
+    explicit TouchTapState(int32_t maxX)
+        : tapMoveSlop(static_cast<int64_t>(maxX) * kTapMoveSlopPercent / kPercentDivisor),
+          doubleTapSlop(static_cast<int64_t>(maxX) * kDoubleTapSlopPercent / kPercentDivisor) {
+        reset();
+    }
+
+    void reset() {
+        slotTrackingId.fill(kInvalidTrackingId);
+        slotX.fill(0);
+        slotY.fill(0);
+        currentSlot = 0;
+        sawTrackingId = false;
+        btnTouch = false;
+        wasTouching = false;
+        hadMultiTouch = false;
+        hadFod = false;
+        frameHadFod = false;
+        fodKeyDown = false;
+        hasFirstTap = false;
+    }
+
+    template <typename IsDoubleTapArmedFn>
+    TouchAction processEvent(const input_event& ev, IsDoubleTapArmedFn&& isDoubleTapArmed) {
+        if (ev.type == EV_KEY) {
+            return handleKeyEvent(ev);
+        }
+        if (ev.type == EV_ABS) {
+            handleAbsEvent(ev);
+            return TouchAction::None;
+        }
+        if (ev.type == EV_SYN && ev.code == SYN_DROPPED) {
+            ALOGW("input SYN_DROPPED: resetting touch slot state");
+            reset();
+            return TouchAction::None;
+        }
+        if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
+            return handleSynReport(std::forward<IsDoubleTapArmedFn>(isDoubleTapArmed));
+        }
+        return TouchAction::None;
+    }
+
+  private:
+    TouchAction handleKeyEvent(const input_event& ev) {
+        if (ev.code == kFodKeyCode) {
+            fodKeyDown = (ev.value != 0);
+            lastFodPressNs = ::android::elapsedRealtimeNano();
+            if (ev.value == kKeyPressed) {
+                frameHadFod = true;
+                hadFod = true;
+                hasFirstTap = false;
+                return TouchAction::FodPress;
+            }
+        } else if (ev.code == BTN_TOUCH) {
+            btnTouch = (ev.value != 0);
+        }
+        return TouchAction::None;
+    }
+
+    void handleAbsEvent(const input_event& ev) {
+        switch (ev.code) {
+            case ABS_MT_SLOT:
+                if (ev.value >= 0 && ev.value < kMaxSlots) {
+                    currentSlot = ev.value;
+                }
+                break;
+            case ABS_MT_TRACKING_ID:
+                sawTrackingId = true;
+                slotTrackingId[currentSlot] = ev.value;
+                break;
+            case ABS_MT_POSITION_X:
+                slotX[currentSlot] = ev.value;
+                break;
+            case ABS_MT_POSITION_Y:
+                slotY[currentSlot] = ev.value;
+                break;
+            default:
+                break;
+        }
+    }
+
+    void recordFirstTap(int64_t upTimeNs) {
+        hasFirstTap = true;
+        firstTapDownNs = downTimeNs;
+        firstTapUpNs = upTimeNs;
+        firstTapX = downX;
+        firstTapY = downY;
+    }
+
+    template <typename IsDoubleTapArmedFn>
+    TouchAction handleSynReport(IsDoubleTapArmedFn&& isDoubleTapArmed) {
+        int activeCount = 0;
+        int primarySlot = 0;
+        if (sawTrackingId) {
+            for (int s = 0; s < kMaxSlots; s++) {
+                if (slotTrackingId[s] >= 0) {
+                    if (activeCount == 0) {
+                        primarySlot = s;
+                    }
+                    activeCount++;
+                }
+            }
+        } else if (btnTouch) {
+            activeCount = 1;
+            primarySlot = 0;
+        }
+
+        const bool nowTouching = activeCount > 0;
+        const int32_t curX = slotX[primarySlot];
+        const int32_t curY = slotY[primarySlot];
+        TouchAction action = TouchAction::None;
+
+        if (!wasTouching && nowTouching) {
+            downTimeNs = ::android::elapsedRealtimeNano();
+            downX = curX;
+            downY = curY;
+            lastX = curX;
+            lastY = curY;
+            hadMultiTouch = (activeCount > 1);
+            hadFod = frameHadFod || fodKeyDown ||
+                     (lastFodPressNs > 0 && (downTimeNs - lastFodPressNs) < kFodTapSuppressNs);
+        } else if (wasTouching && nowTouching) {
+            lastX = curX;
+            lastY = curY;
+            if (activeCount > 1) {
+                hadMultiTouch = true;
+            }
+            if (frameHadFod || fodKeyDown) {
+                hadFod = true;
+            }
+        } else if (wasTouching && !nowTouching) {
+            const int64_t upTimeNs = ::android::elapsedRealtimeNano();
+            const int64_t durationMs = (upTimeNs - downTimeNs) / kNsPerMs;
+            const int64_t dx = std::llabs(static_cast<int64_t>(lastX) - downX);
+            const int64_t dy = std::llabs(static_cast<int64_t>(lastY) - downY);
+
+            const bool isCleanTap = !hadMultiTouch && !hadFod && !frameHadFod && !fodKeyDown &&
+                                    durationMs >= kMinTapDurationMs &&
+                                    durationMs <= kMaxTapDurationMs && dx <= tapMoveSlop &&
+                                    dy <= tapMoveSlop;
+            if (isCleanTap && isDoubleTapArmed()) {
+                if (hasFirstTap) {
+                    const int64_t gapMs = (downTimeNs - firstTapUpNs) / kNsPerMs;
+                    const int64_t totalMs = (upTimeNs - firstTapDownNs) / kNsPerMs;
+                    const int64_t ddx = std::llabs(static_cast<int64_t>(downX) - firstTapX);
+                    const int64_t ddy = std::llabs(static_cast<int64_t>(downY) - firstTapY);
+                    if (gapMs >= kMinTapGapMs && totalMs <= kMaxDoubleTapWindowMs &&
+                        ddx <= doubleTapSlop && ddy <= doubleTapSlop) {
+                        hasFirstTap = false;
+                        action = TouchAction::DoubleTap;
+                    } else {
+                        recordFirstTap(upTimeNs);
+                    }
+                } else {
+                    recordFirstTap(upTimeNs);
+                }
+            } else {
+                hasFirstTap = false;
+            }
+        }
+
+        wasTouching = nowTouching;
+        frameHadFod = false;
+        return action;
+    }
+};
+
 void signalWakeupFd(int fd) {
     if (fd < 0) {
         return;
@@ -390,56 +607,7 @@ void UdfpsSensorSubHal::disarmAndStopReaderLocked() {
 
 void UdfpsSensorSubHal::readerLoop(ScopedFd inputFd, int wakeupFd,
                                    std::shared_ptr<ReaderState> state) {
-    input_absinfo absX{};
-    int32_t maxX = kDefaultMaxTouchX;
-    if (ioctlNoIntr(inputFd.get(), EVIOCGABS(ABS_MT_POSITION_X), &absX) >= 0 && absX.maximum > 0) {
-        maxX = absX.maximum;
-    }
-    const int64_t tapMoveSlop = static_cast<int64_t>(maxX) * kTapMoveSlopPercent / kPercentDivisor;
-    const int64_t doubleTapSlop =
-            static_cast<int64_t>(maxX) * kDoubleTapSlopPercent / kPercentDivisor;
-
-    std::array<int32_t, kMaxSlots> slotTrackingId{};
-    std::array<int32_t, kMaxSlots> slotX{};
-    std::array<int32_t, kMaxSlots> slotY{};
-    int currentSlot = 0;
-    bool sawTrackingId = false;
-    bool btnTouch = false;
-
-    bool wasTouching = false;
-    bool hadMultiTouch = false;
-    bool hadFod = false;
-    bool frameHadFod = false;
-    bool fodKeyDown = false;
-    int64_t lastFodPressNs = 0;
-    int64_t downTimeNs = 0;
-    int32_t downX = 0;
-    int32_t downY = 0;
-    int32_t lastX = 0;
-    int32_t lastY = 0;
-
-    bool hasFirstTap = false;
-    int64_t firstTapDownNs = 0;
-    int64_t firstTapUpNs = 0;
-    int32_t firstTapX = 0;
-    int32_t firstTapY = 0;
-
-    auto resetTouchState = [&]() {
-        slotTrackingId.fill(kInvalidTrackingId);
-        slotX.fill(0);
-        slotY.fill(0);
-        currentSlot = 0;
-        sawTrackingId = false;
-        btnTouch = false;
-        wasTouching = false;
-        hadMultiTouch = false;
-        hadFod = false;
-        frameHadFod = false;
-        fodKeyDown = false;
-        hasFirstTap = false;
-    };
-    resetTouchState();
-
+    TouchTapState touchState(queryMaxTouchX(inputFd.get()));
     uint32_t seenResetGen = mDoubleTapResetGen.load(std::memory_order_acquire);
 
     auto shouldExitDisarmed = [&]() -> bool {
@@ -449,6 +617,11 @@ void UdfpsSensorSubHal::readerLoop(ScopedFd inputFd, int wakeupFd,
             return true;
         }
         return false;
+    };
+
+    auto isDoubleTapArmed = [&]() -> bool {
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        return mDoubleTapArmed;
     };
 
     pollfd pfds[2] = {
@@ -463,11 +636,7 @@ void UdfpsSensorSubHal::readerLoop(ScopedFd inputFd, int wakeupFd,
 
         pfds[0].revents = 0;
         pfds[1].revents = 0;
-        const int ret = poll(pfds, 2, -1);
-        if (ret < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
+        if (pollNoIntr(pfds, 2) < 0) {
             ALOGE("poll failed: %s", strerror(errno));
             break;
         }
@@ -498,140 +667,24 @@ void UdfpsSensorSubHal::readerLoop(ScopedFd inputFd, int wakeupFd,
             ALOGE("unexpected EOF on input fd");
             break;
         }
+        if (static_cast<size_t>(bytes) < sizeof(input_event)) {
+            ALOGW("ignoring truncated input event read (%zd bytes)", bytes);
+            continue;
+        }
 
         const uint32_t gen = mDoubleTapResetGen.load(std::memory_order_acquire);
         if (gen != seenResetGen) {
             seenResetGen = gen;
-            resetTouchState();
+            touchState.reset();
         }
 
         const size_t count = static_cast<size_t>(bytes) / sizeof(input_event);
         for (size_t i = 0; i < count; i++) {
-            const auto& ev = events[i];
-            if (ev.type == EV_KEY) {
-                if (ev.code == kFodKeyCode) {
-                    fodKeyDown = (ev.value != 0);
-                    lastFodPressNs = ::android::elapsedRealtimeNano();
-                    if (ev.value == kKeyPressed) {
-                        frameHadFod = true;
-                        hadFod = true;
-                        hasFirstTap = false;
-                        reportPress();
-                    }
-                } else if (ev.code == BTN_TOUCH) {
-                    btnTouch = (ev.value != 0);
-                }
-            } else if (ev.type == EV_ABS) {
-                switch (ev.code) {
-                    case ABS_MT_SLOT:
-                        if (ev.value >= 0 && ev.value < kMaxSlots) {
-                            currentSlot = ev.value;
-                        }
-                        break;
-                    case ABS_MT_TRACKING_ID:
-                        sawTrackingId = true;
-                        slotTrackingId[currentSlot] = ev.value;
-                        break;
-                    case ABS_MT_POSITION_X:
-                        slotX[currentSlot] = ev.value;
-                        break;
-                    case ABS_MT_POSITION_Y:
-                        slotY[currentSlot] = ev.value;
-                        break;
-                    default:
-                        break;
-                }
-            } else if (ev.type == EV_SYN && ev.code == SYN_DROPPED) {
-                ALOGW("input SYN_DROPPED: resetting touch slot state");
-                resetTouchState();
-            } else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
-                int activeCount = 0;
-                int primarySlot = 0;
-                if (sawTrackingId) {
-                    for (int s = 0; s < kMaxSlots; s++) {
-                        if (slotTrackingId[s] >= 0) {
-                            if (activeCount == 0) {
-                                primarySlot = s;
-                            }
-                            activeCount++;
-                        }
-                    }
-                } else if (btnTouch) {
-                    activeCount = 1;
-                    primarySlot = 0;
-                }
-
-                const bool nowTouching = activeCount > 0;
-                const int32_t curX = slotX[primarySlot];
-                const int32_t curY = slotY[primarySlot];
-
-                if (!wasTouching && nowTouching) {
-                    downTimeNs = ::android::elapsedRealtimeNano();
-                    downX = curX;
-                    downY = curY;
-                    lastX = curX;
-                    lastY = curY;
-                    hadMultiTouch = (activeCount > 1);
-                    hadFod = frameHadFod || fodKeyDown ||
-                             (lastFodPressNs > 0 &&
-                              (downTimeNs - lastFodPressNs) < kFodTapSuppressNs);
-                } else if (wasTouching && nowTouching) {
-                    lastX = curX;
-                    lastY = curY;
-                    if (activeCount > 1) {
-                        hadMultiTouch = true;
-                    }
-                    if (frameHadFod || fodKeyDown) {
-                        hadFod = true;
-                    }
-                } else if (wasTouching && !nowTouching) {
-                    const int64_t upTimeNs = ::android::elapsedRealtimeNano();
-                    const int64_t durationMs = (upTimeNs - downTimeNs) / kNsPerMs;
-                    const int64_t dx = std::llabs(static_cast<int64_t>(lastX) - downX);
-                    const int64_t dy = std::llabs(static_cast<int64_t>(lastY) - downY);
-
-                    bool doubleTapArmed = false;
-                    {
-                        std::lock_guard<std::mutex> armedLock(mArmedMutex);
-                        doubleTapArmed = mDoubleTapArmed;
-                    }
-
-                    const bool isCleanTap = !hadMultiTouch && !hadFod && !frameHadFod &&
-                                            !fodKeyDown && durationMs >= kMinTapDurationMs &&
-                                            durationMs <= kMaxTapDurationMs && dx <= tapMoveSlop &&
-                                            dy <= tapMoveSlop;
-                    if (isCleanTap && doubleTapArmed) {
-                        if (hasFirstTap) {
-                            const int64_t gapMs = (downTimeNs - firstTapUpNs) / kNsPerMs;
-                            const int64_t totalMs = (upTimeNs - firstTapDownNs) / kNsPerMs;
-                            const int64_t ddx =
-                                    std::llabs(static_cast<int64_t>(downX) - firstTapX);
-                            const int64_t ddy =
-                                    std::llabs(static_cast<int64_t>(downY) - firstTapY);
-                            if (gapMs >= kMinTapGapMs && totalMs <= kMaxDoubleTapWindowMs &&
-                                ddx <= doubleTapSlop && ddy <= doubleTapSlop) {
-                                hasFirstTap = false;
-                                reportDoubleTap();
-                            } else {
-                                firstTapDownNs = downTimeNs;
-                                firstTapUpNs = upTimeNs;
-                                firstTapX = downX;
-                                firstTapY = downY;
-                            }
-                        } else {
-                            hasFirstTap = true;
-                            firstTapDownNs = downTimeNs;
-                            firstTapUpNs = upTimeNs;
-                            firstTapX = downX;
-                            firstTapY = downY;
-                        }
-                    } else {
-                        hasFirstTap = false;
-                    }
-                }
-
-                wasTouching = nowTouching;
-                frameHadFod = false;
+            const TouchAction action = touchState.processEvent(events[i], isDoubleTapArmed);
+            if (action == TouchAction::FodPress) {
+                reportPress();
+            } else if (action == TouchAction::DoubleTap) {
+                reportDoubleTap();
             }
         }
 
