@@ -1369,6 +1369,193 @@ ro.vendor.mtk_log_hide_gps=1
             self.assertIn("SendCallback sensor 'battery' has duplicate HotThreshold value 45.0", msgs)
             self.assertIn("SendCallback sensor 'mtktsAP' has duplicate ColdThreshold value 10.0", msgs)
 
+    def test_vintf_duplicate_hal_declarations(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = build_clean_tree(Path(td), profile="axion-2.9")
+            write_file(
+                root,
+                "manifest.xml",
+                (
+                    '<manifest version="7.0" type="device" target-level="8">\n'
+                    '    <hal format="hidl">\n'
+                    '        <name>android.hardware.audio</name>\n'
+                    '        <transport>hwbinder</transport>\n'
+                    '        <fqname>@7.1::IDevicesFactory/default</fqname>\n'
+                    '    </hal>\n'
+                    '    <hal format="aidl">\n'
+                    '        <name>android.hardware.audio</name>\n'
+                    '        <version>1</version>\n'
+                    '        <fqname>IConfig/default</fqname>\n'
+                    '    </hal>\n'
+                    '    <hal format="aidl">\n'
+                    '        <name>android.hardware.soundtrigger3</name>\n'
+                    '        <version>1</version>\n'
+                    '        <fqname>ISoundTriggerHw/default</fqname>\n'
+                    '    </hal>\n'
+                    '    <hal format="aidl">\n'
+                    '        <name>vendor.mediatek.hardware.pq_aidl</name>\n'
+                    '        <version>7</version>\n'
+                    '        <fqname>IPictureQuality_AIDL/default</fqname>\n'
+                    '    </hal>\n'
+                    '</manifest>\n'
+                ),
+            )
+            write_file(
+                root,
+                "configs/vintf/degas_framework_compatibility_matrix.xml",
+                (
+                    '<compatibility-matrix version="1.0" type="framework">\n'
+                    '    <hal format="aidl" optional="true">\n'
+                    '        <name>vendor.mediatek.hardware.pq_aidl</name>\n'
+                    '        <version>7</version>\n'
+                    '    </hal>\n'
+                    '    <hal format="aidl" optional="true">\n'
+                    '        <name>vendor.xiaomi.hw.touchfeature</name>\n'
+                    '        <version>1</version>\n'
+                    '    </hal>\n'
+                    '</compatibility-matrix>\n'
+                ),
+            )
+            v_ok = self._run(root, profile="axion-2.9")
+            self.assertEqual(v_ok.errors, [], f"Unexpected errors on valid VINTF files: {v_ok.errors}")
+            self.assertEqual(v_ok.warnings, [], f"Unexpected warnings on valid VINTF files: {v_ok.warnings}")
+
+            write_file(
+                root,
+                "manifest.xml",
+                (
+                    '<manifest version="7.0" type="device" target-level="8">\n'
+                    '    <hal format="aidl">\n'
+                    '        <name>android.hardware.soundtrigger3</name>\n'
+                    '        <version>1</version>\n'
+                    '        <fqname>ISoundTriggerHw/default</fqname>\n'
+                    '    </hal>\n'
+                    '    <hal format="aidl">\n'
+                    '        <name>vendor.mediatek.hardware.pq_aidl</name>\n'
+                    '        <version>7</version>\n'
+                    '        <fqname>IPictureQuality_AIDL/default</fqname>\n'
+                    '    </hal>\n'
+                    '    <hal format="aidl">\n'
+                    '        <name>vendor.mediatek.hardware.pq_aidl</name>\n'
+                    '        <version>7</version>\n'
+                    '        <fqname>IPictureQuality_AIDL/extra</fqname>\n'
+                    '    </hal>\n'
+                    '    <hal format="aidl">\n'
+                    '        <name>vendor.xiaomi.hw.touchfeature</name>\n'
+                    '        <version>1</version>\n'
+                    '        <fqname>ITouchFeature/default</fqname>\n'
+                    '    </hal>\n'
+                    '</manifest>\n'
+                ),
+            )
+            write_file(
+                root,
+                "configs/vintf/degas_framework_compatibility_matrix.xml",
+                (
+                    '<compatibility-matrix version="1.0" type="framework">\n'
+                    '    <hal format="aidl" optional="true">\n'
+                    '        <name>vendor.xiaomi.hw.touchfeature</name>\n'
+                    '        <version>1</version>\n'
+                    '    </hal>\n'
+                    '    <hal format="aidl" optional="true">\n'
+                    '        <name>vendor.xiaomi.hw.touchfeature</name>\n'
+                    '        <version>1</version>\n'
+                    '    </hal>\n'
+                    '</compatibility-matrix>\n'
+                ),
+            )
+            v_bad = self._run(root, profile="axion-2.9")
+            vintf_errs = [e for e in v_bad.errors if e["stage"] == "stage06_vintf_aidl"]
+            self.assertTrue(
+                any(
+                    e["path"] == "manifest.xml"
+                    and "Duplicate <hal> declaration 'vendor.mediatek.hardware.pq_aidl' (format='aidl')" in e["message"]
+                    for e in vintf_errs
+                ),
+                vintf_errs,
+            )
+            self.assertTrue(
+                any(
+                    e["path"] == "configs/vintf/degas_framework_compatibility_matrix.xml"
+                    and "Duplicate <hal> declaration 'vendor.xiaomi.hw.touchfeature' (format='aidl')" in e["message"]
+                    for e in vintf_errs
+                ),
+                vintf_errs,
+            )
+            self.assertTrue(
+                any(
+                    e["path"] == "configs/vintf/touchfeature.xml"
+                    and "already declared in manifest.xml" in e["message"]
+                    for e in vintf_errs
+                ),
+                vintf_errs,
+            )
+
+    def test_fstab_factory_partition_formattable_guard(self) -> None:
+        factory_parts = ("persist", "nvcfg", "nvdata", "nvram", "protect1", "protect2", "proinfo")
+        with tempfile.TemporaryDirectory() as td:
+            root = build_clean_tree(Path(td), profile="axion-2.9")
+            write_file(
+                root,
+                "init/fstab.mt6897",
+                (
+                    "/dev/block/by-name/metadata /metadata f2fs noatime wait,check,formattable\n"
+                    "/dev/block/by-name/userdata /data f2fs noatime wait,check,formattable\n"
+                    "/dev/block/by-name/persist /mnt/vendor/persist ext4 noatime wait,check\n"
+                    "/dev/block/by-name/nvcfg /mnt/vendor/nvcfg ext4 noatime wait,check\n"
+                    "/dev/block/by-name/nvdata /mnt/vendor/nvdata ext4 noatime wait,check\n"
+                    "/dev/block/by-name/nvram /nvram emmc defaults defaults\n"
+                    "/dev/block/by-name/protect1 /mnt/vendor/protect_f ext4 noatime wait,check\n"
+                    "/dev/block/by-name/protect2 /mnt/vendor/protect_s ext4 noatime wait,check\n"
+                    "/dev/block/by-name/proinfo /proinfo emmc defaults defaults\n"
+                ),
+            )
+            write_file(
+                root,
+                "init/fstab.recovery",
+                (
+                    "/dev/block/by-name/nvram /nvram emmc defaults defaults\n"
+                    "/dev/block/by-name/proinfo /proinfo emmc defaults defaults\n"
+                ),
+            )
+            v_ok = self._run(root, profile="axion-2.9")
+            self.assertEqual(v_ok.errors, [], f"Unexpected errors on clean fstab: {v_ok.errors}")
+            self.assertEqual(v_ok.warnings, [], f"Unexpected warnings on clean fstab: {v_ok.warnings}")
+
+            for part in factory_parts:
+                with self.subTest(partition=part):
+                    write_file(
+                        root,
+                        "init/fstab.mt6897",
+                        f"/dev/block/by-name/{part} /mnt/vendor/{part} ext4 noatime wait,check,formattable\n",
+                    )
+                    v_bad = self._run(root, profile="axion-2.9")
+                    msgs = "\n".join(self._error_messages(v_bad, "stage02_ota_firmware"))
+                    self.assertIn("must NOT set 'formattable'", msgs)
+                    self.assertIn(part, msgs)
+
+            write_file(
+                root,
+                "init/fstab.mt6897",
+                "/dev/block/by-name/userdata /data f2fs noatime wait,check,formattable\n",
+            )
+            write_file(
+                root,
+                "init/fstab.recovery",
+                (
+                    "/dev/block/by-name/nvram /nvram emmc defaults defaults,formattable\n"
+                    "/dev/block/by-name/proinfo /proinfo emmc defaults wait,formattable\n"
+                ),
+            )
+            v_rec = self._run(root, profile="axion-2.9")
+            rec_errs = [
+                e for e in v_rec.errors
+                if e["stage"] == "stage02_ota_firmware" and e["path"].startswith("init/fstab.recovery:")
+            ]
+            self.assertEqual(len(rec_errs), 2, rec_errs)
+            self.assertTrue(any("nvram" in e["message"] for e in rec_errs), rec_errs)
+            self.assertTrue(any("proinfo" in e["message"] for e in rec_errs), rec_errs)
+
 
 if __name__ == "__main__":
     unittest.main()
