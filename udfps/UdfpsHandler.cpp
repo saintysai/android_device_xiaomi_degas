@@ -32,26 +32,28 @@
 #include "mi_disp.h"
 #include "xiaomi_touch.h"
 
-#define COMMAND_NIT 10
-#define TARGET_BRIGHTNESS_OFF 0
-#define TARGET_BRIGHTNESS_1000NIT 1
-#define TARGET_BRIGHTNESS_110NIT 6
-
-#define COMMAND_FOD_PRESS_STATUS 1
-#define PARAM_FOD_PRESSED 1
-#define PARAM_FOD_RELEASED 0
-
-#define FOD_STATUS_OFF 0
-#define FOD_STATUS_ON 1
-
-#define TOUCH_DEV_PATH "/dev/xiaomi-touch"
-#define DISP_FEATURE_PATH "/dev/mi_display/disp_feature"
-
 using ::aidl::android::hardware::biometrics::fingerprint::AcquiredInfo;
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+constexpr int32_t kCommandNit = 10;
+constexpr int32_t kTargetBrightnessOff = 0;
+constexpr int32_t kTargetBrightness1000Nit = 1;
+constexpr int32_t kTargetBrightness110Nit = 6;
+
+constexpr int32_t kCommandFodPressStatus = 1;
+constexpr int32_t kParamFodPressed = 1;
+constexpr int32_t kParamFodReleased = 0;
+
+constexpr int32_t kFodStatusOff = 0;
+constexpr int32_t kFodStatusOn = 1;
+
+constexpr const char* kTouchDevPath = "/dev/xiaomi-touch";
+constexpr const char* kDispFeaturePath = "/dev/mi_display/disp_feature";
+
+constexpr std::array<int32_t, 2> kVendorFodEnableCodes = {21, 22};
 
 constexpr size_t kMaxDispEventLength = 4096;
 constexpr int kMaxDispEventFailures = 10;
@@ -60,10 +62,23 @@ constexpr auto kFodArmDelay = std::chrono::milliseconds(80);
 constexpr auto kFodStuckWatchdog = std::chrono::milliseconds(2500);
 constexpr auto kFodOffReassertDelay = std::chrono::milliseconds(150);
 
-const disp_base kDisplayBasePrimary = {
+constexpr disp_base kDisplayBasePrimary = {
         .flag = 0,
         .disp_id = MI_DISP_PRIMARY,
 };
+
+constexpr bool isVendorFodEnableCode(int32_t vendorCode) {
+    for (int32_t code : kVendorFodEnableCodes) {
+        if (vendorCode == code) {
+            return true;
+        }
+    }
+    return false;
+}
+
+constexpr bool isStaleFdErrno(int err) {
+    return err == EBADF || err == ENODEV || err == EIO;
+}
 
 struct ParsedDispEvent {
     disp_event base{};
@@ -173,7 +188,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
         mFallbackNitSent = false;
         mReassertDeadline.reset();
 
-        sendExtCmdLocked(COMMAND_FOD_PRESS_STATUS, PARAM_FOD_PRESSED);
+        sendExtCmdLocked(kCommandFodPressStatus, kParamFodPressed);
         setLocalHbmLocked(LHBM_TARGET_BRIGHTNESS_WHITE_1000NIT);
         setFodStatusLocked(true);
 
@@ -222,7 +237,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
                 break;
         }
 
-        if (acquired == AcquiredInfo::VENDOR && (vendorCode == 21 || vendorCode == 22)) {
+        if (acquired == AcquiredInfo::VENDOR && isVendorFodEnableCode(vendorCode)) {
             setFodStatusLocked(true);
         }
     }
@@ -269,9 +284,9 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
     }
 
     void eventLoop(int wakeupFd) {
-        android::base::unique_fd fd(open(DISP_FEATURE_PATH, O_RDWR | O_CLOEXEC));
+        android::base::unique_fd fd(open(kDispFeaturePath, O_RDWR | O_CLOEXEC));
         if (fd.get() < 0) {
-            PLOG(ERROR) << "failed to open " << DISP_FEATURE_PATH;
+            PLOG(ERROR) << "failed to open " << kDispFeaturePath;
             markEventThreadBroken();
             return;
         }
@@ -301,7 +316,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
                 if (errno == EINTR) {
                     continue;
                 }
-                PLOG(ERROR) << "failed to poll " << DISP_FEATURE_PATH
+                PLOG(ERROR) << "failed to poll " << kDispFeaturePath
                             << ", giving up (fallback NIT in use)";
                 markEventThreadBroken();
                 return;
@@ -350,9 +365,9 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
             const bool localHbmUiReady = (value & LOCAL_HBM_UI_READY) != 0;
             const bool requestLowBrightnessCapture = (value & FOD_LOW_BRIGHTNESS_CAPTURE) != 0;
             const int32_t targetBrightness =
-                    localHbmUiReady ? (requestLowBrightnessCapture ? TARGET_BRIGHTNESS_110NIT
-                                                                   : TARGET_BRIGHTNESS_1000NIT)
-                                    : TARGET_BRIGHTNESS_OFF;
+                    localHbmUiReady ? (requestLowBrightnessCapture ? kTargetBrightness110Nit
+                                                                   : kTargetBrightness1000Nit)
+                                    : kTargetBrightnessOff;
 
             std::lock_guard<std::mutex> lock(mStateMutex);
             if (mStopping) {
@@ -362,7 +377,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
                 mArmDeadline.reset();
                 mFallbackNitSent = true;
             }
-            sendExtCmdLocked(COMMAND_NIT, targetBrightness);
+            sendExtCmdLocked(kCommandNit, targetBrightness);
         }
     }
 
@@ -397,7 +412,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
                 mArmDeadline.reset();
                 if (mArmGen == mFodGeneration && mFingerDown && mEventThreadBroken) {
                     mFallbackNitSent = true;
-                    sendExtCmdLocked(COMMAND_NIT, TARGET_BRIGHTNESS_1000NIT);
+                    sendExtCmdLocked(kCommandNit, kTargetBrightness1000Nit);
                 }
             }
 
@@ -410,9 +425,9 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
                     ++mFodGeneration;
                     setLocalHbmLocked(LHBM_TARGET_BRIGHTNESS_OFF_FINGER_UP);
                     if (mEventThreadBroken) {
-                        sendExtCmdLocked(COMMAND_NIT, TARGET_BRIGHTNESS_OFF);
+                        sendExtCmdLocked(kCommandNit, kTargetBrightnessOff);
                     }
-                    sendExtCmdLocked(COMMAND_FOD_PRESS_STATUS, PARAM_FOD_RELEASED);
+                    sendExtCmdLocked(kCommandFodPressStatus, kParamFodReleased);
                 }
             }
 
@@ -421,7 +436,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
                 if (mReassertGen == mFodGeneration && !mFingerDown) {
                     setLocalHbmLocked(LHBM_TARGET_BRIGHTNESS_OFF_FINGER_UP);
                     if (mEventThreadBroken) {
-                        sendExtCmdLocked(COMMAND_NIT, TARGET_BRIGHTNESS_OFF);
+                        sendExtCmdLocked(kCommandNit, kTargetBrightnessOff);
                     }
                 }
             }
@@ -436,10 +451,10 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
         mArmDeadline.reset();
         mWatchdogDeadline.reset();
 
-        sendExtCmdLocked(COMMAND_FOD_PRESS_STATUS, PARAM_FOD_RELEASED);
+        sendExtCmdLocked(kCommandFodPressStatus, kParamFodReleased);
         setLocalHbmLocked(LHBM_TARGET_BRIGHTNESS_OFF_FINGER_UP);
         if (mEventThreadBroken) {
-            sendExtCmdLocked(COMMAND_NIT, TARGET_BRIGHTNESS_OFF);
+            sendExtCmdLocked(kCommandNit, kTargetBrightnessOff);
         }
 
         if (wasDown) {
@@ -459,33 +474,33 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
     }
 
     bool ensureDispFdLocked() {
-        if (disp_fd_.get() >= 0) {
+        if (mDispFd.get() >= 0) {
             return true;
         }
-        disp_fd_.reset(open(DISP_FEATURE_PATH, O_RDWR | O_CLOEXEC));
-        if (disp_fd_.get() < 0) {
-            PLOG(ERROR) << "failed to open " << DISP_FEATURE_PATH;
+        mDispFd.reset(open(kDispFeaturePath, O_RDWR | O_CLOEXEC));
+        if (mDispFd.get() < 0) {
+            PLOG(ERROR) << "failed to open " << kDispFeaturePath;
             return false;
         }
         return true;
     }
 
     bool ensureTouchFdLocked() {
-        if (touch_fd_.get() >= 0) {
+        if (mTouchFd.get() >= 0) {
             return true;
         }
-        android::base::unique_fd fd(open(TOUCH_DEV_PATH, O_RDWR | O_CLOEXEC));
+        android::base::unique_fd fd(open(kTouchDevPath, O_RDWR | O_CLOEXEC));
         if (fd.get() < 0) {
-            PLOG(ERROR) << "failed to open " << TOUCH_DEV_PATH;
+            PLOG(ERROR) << "failed to open " << kTouchDevPath;
             return false;
         }
         if (ioctlNoIntr(fd.get(), TOUCH_IOC_SELECT_TOUCH_ID,
                         static_cast<unsigned long>(MI_DISP_PRIMARY)) < 0) {
             PLOG(ERROR) << "failed to select touch id " << MI_DISP_PRIMARY << " on "
-                        << TOUCH_DEV_PATH;
+                        << kTouchDevPath;
             return false;
         }
-        touch_fd_ = std::move(fd);
+        mTouchFd = std::move(fd);
         return true;
     }
 
@@ -497,32 +512,46 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
                 .base = kDisplayBasePrimary,
                 .local_hbm_value = value,
         };
-        if (ioctlNoIntr(disp_fd_.get(), MI_DISP_IOCTL_SET_LOCAL_HBM, &req) < 0) {
+        if (ioctlNoIntr(mDispFd.get(), MI_DISP_IOCTL_SET_LOCAL_HBM, &req) < 0) {
+            const int err = errno;
             PLOG(ERROR) << "MI_DISP_IOCTL_SET_LOCAL_HBM(" << value << ") failed";
+            if (isStaleFdErrno(err)) {
+                mDispFd.reset();
+            }
         }
     }
 
-    void setFodStatusLocked(bool enabled) {
+    bool setTouchModeLocked(MODE_TYPE mode, int32_t value) {
         if (!ensureTouchFdLocked()) {
-            return;
+            return false;
         }
         common_data_t data{};
         data.touch_id = static_cast<int8_t>(MI_DISP_PRIMARY);
         data.cmd = SET_CUR_VALUE;
-        data.mode = Touch_Fod_Enable;
+        data.mode = static_cast<uint16_t>(mode);
         data.data_len = 1;
-        data.data_buf[0] = enabled ? FOD_STATUS_ON : FOD_STATUS_OFF;
-        if (ioctlNoIntr(touch_fd_.get(), TOUCH_IOC_COMMON_DATA, &data) < 0) {
-            PLOG(ERROR) << "TOUCH_IOC_COMMON_DATA(Touch_Fod_Enable=" << data.data_buf[0]
-                        << ") failed";
+        data.data_buf[0] = value;
+        if (ioctlNoIntr(mTouchFd.get(), TOUCH_IOC_COMMON_DATA, &data) < 0) {
+            const int err = errno;
+            PLOG(ERROR) << "TOUCH_IOC_COMMON_DATA(mode=" << static_cast<uint16_t>(mode)
+                        << ", value=" << value << ") failed";
+            if (isStaleFdErrno(err)) {
+                mTouchFd.reset();
+            }
+            return false;
         }
+        return true;
+    }
+
+    void setFodStatusLocked(bool enabled) {
+        setTouchModeLocked(Touch_Fod_Enable, enabled ? kFodStatusOn : kFodStatusOff);
     }
 
     std::mutex mStateMutex;
     std::condition_variable mStateCv;
     fingerprint_device_t* mDevice{nullptr};
-    android::base::unique_fd touch_fd_;
-    android::base::unique_fd disp_fd_;
+    android::base::unique_fd mTouchFd;
+    android::base::unique_fd mDispFd;
     android::base::unique_fd mEventWakeupFd;
 
     bool mStopping{false};
