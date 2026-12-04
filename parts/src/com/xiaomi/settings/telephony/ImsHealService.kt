@@ -9,129 +9,329 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.TelephonyNetworkSpecifier
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
 import android.os.UserHandle
+import android.provider.Settings
+import android.telecom.TelecomManager
 import android.telephony.AccessNetworkConstants
 import android.telephony.NetworkRegistrationInfo
+import android.telephony.ServiceState
+import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
+import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import android.telephony.ims.ImsMmTelManager
 import android.util.Log
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 
-/**
- * Brings the IMS PDN back after the modem has dropped it and forgotten to ask
- * for it again, which leaves the phone on LTE with no VoLTE until the radio is
- * reset by hand (airplane mode).
- *
- * **The IMS PDN is not set up by the framework - it is set up on demand from the
- * modem.** `IMS_BEARER_STATE_NOTIFY{action=1}` reaches `com.mediatek.ims`, whose
- * `DC-ims` state machine calls `requestNetwork`, and only then does
- * DataNetworkController bring the `ims` APN up. Nothing on the AP side holds a
- * standing request for it.
- *
- * Captured on a tester's device (Kyivstar, poor coverage), timestamps from his
- * log - the whole failure is 15 ms wide and happens while still on EDGE:
- * ```
- * 16:01:07.423 handleImsBearerNotify action=0     PDN torn down on the 2G drop
- * 16:01:56.886 handleImsBearerNotify action=1     modem asks for it back
- * 16:01:56.889 handleImsBearerNotify action=0     ... and cancels 3 ms later
- * 16:01:56.893 DC-ims InactiveState  EVENT_CONNECT -> requestNetwork
- * 16:01:56.896 DC-ims ActivatingState EVENT_DISCONNECT -> back to Inactive
- * 16:01:56.898 DC-ims releaseNetwork
- * 16:01:56.914 RmmDcEvent "ims pdn is already deactivated at MD"
- * 16:01:56.925 DNC-0 "All requests have been released. Will not evaluate retry."
- * 16:03:10     LTE is back - and the modem never asks again, ever.
- * ```
- * Everything above behaves as designed; the modem simply stops asking. Its
- * firmware is a stock prebuilt, so the cause is out of reach and only the
- * consequence can be treated: notice "data is on LTE/NR but there is no IMS
- * network" and poke the IMS stack so the modem re-requests the bearer.
- *
- * The poke is a radio power cycle, which is what airplane mode does to the
- * modem minus Wi-Fi and Bluetooth. Nothing gentler works: the tester tried
- * toggling the VoLTE setting by hand while the IMS PDN was missing and it did
- * not bring it back, which fits the diagnosis - the modem's bearer state is
- * what is stuck, and re-initialising MMTEL on the AP side does not touch it.
- * The cost is a few seconds without signal, so it is rationed: at most
- * [MAX_ATTEMPTS] cycles per outage, [COOLDOWN_MS] apart, never during a call.
- */
 class ImsHealService : Service() {
+    private class SubHealState(
+        val subId: Int,
+        val telephonyManager: TelephonyManager,
+        val callback: TelephonyCallback,
+        val checkRunnable: Runnable,
+    ) {
+        var strikes: Int = 0
+        var attempts: Int = 0
+        var quietUntilElapsedMs: Long = 0L
+        var checkScheduled: Boolean = false
+        var deferredForCall: Boolean = false
+        var lastServiceState: ServiceState? = null
+    }
+
+    private inner class SubTelephonyCallback(private val subId: Int) :
+        TelephonyCallback(),
+        TelephonyCallback.ServiceStateListener,
+        TelephonyCallback.CallStateListener {
+
+        override fun onServiceStateChanged(serviceState: ServiceState) {
+            handleServiceStateChanged(subId, serviceState)
+        }
+
+        override fun onCallStateChanged(state: Int) {
+            if (state == TelephonyManager.CALL_STATE_IDLE) {
+                resumeChecksDeferredForCall()
+            }
+        }
+    }
 
     private lateinit var handlerThread: HandlerThread
     private lateinit var handler: Handler
+    private lateinit var handlerExecutor: Executor
 
-    /** Consecutive polls that saw LTE/NR without an IMS network. */
-    private var strikes = 0
+    private var globalModeSanitized = false
+    private val healedSubIds = mutableSetOf<Int>()
+    private val trackedSubs = LinkedHashMap<Int, SubHealState>()
+    private val activeImsNetworks = LinkedHashMap<Network, Int?>()
 
-    /** Pokes already spent on this outage; reset as soon as IMS comes back. */
-    private var attempts = 0
+    private var imsCallbackRegistered = false
+    private var subListenerRegistered = false
 
-    /** Uptime after which a new poke may be issued. */
-    private var quietUntil = 0L
+    private val radioLock = Any()
+    @Volatile private var destroyed = false
+    private val radioDownTms = LinkedHashMap<Int, TelephonyManager>()
 
-    private val pollRunnable =
-        object : Runnable {
-            override fun run() {
-                try {
-                    check()
-                } catch (e: Exception) {
-                    // Never take the persistent app down over telephony state.
-                    Log.e(TAG, "check failed", e)
+    private val subscriptionsChangedListener =
+        object : SubscriptionManager.OnSubscriptionsChangedListener() {
+            override fun onSubscriptionsChanged() {
+                syncActiveSubscriptions()
+            }
+        }
+
+    private val imsNetworkCallback =
+        object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val cm = getSystemService(ConnectivityManager::class.java)
+                val caps = cm?.getNetworkCapabilities(network)
+                val subId = extractSubId(caps)
+                activeImsNetworks[network] = subId
+                onImsAvailable(subId)
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities,
+            ) {
+                if (!networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_IMS)) {
+                    return
                 }
-                handler.postDelayed(this, POLL_INTERVAL_MS)
+                val subId = extractSubId(networkCapabilities)
+                activeImsNetworks[network] = subId
+                onImsAvailable(subId)
+            }
+
+            override fun onLost(network: Network) {
+                val lostSubId = activeImsNetworks.remove(network)
+                if (DEBUG) Log.d(TAG, "IMS network lost (sub=$lostSubId)")
+                if (lostSubId != null) {
+                    scheduleCheck(lostSubId, STRIKE_INTERVAL_MS)
+                } else {
+                    for (subId in trackedSubs.keys) {
+                        scheduleCheck(subId, STRIKE_INTERVAL_MS)
+                    }
+                }
             }
         }
 
     override fun onCreate() {
         super.onCreate()
         if (DEBUG) Log.d(TAG, "onCreate")
-        handlerThread = HandlerThread(TAG)
-        handlerThread.start()
+        handlerThread = HandlerThread(TAG).apply { start() }
         handler = Handler(handlerThread.looper)
-        handler.postDelayed(pollRunnable, FIRST_POLL_DELAY_MS)
+        handlerExecutor = Executor { runnable -> handler.post(runnable) }
+
+        val imsRequest =
+            NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_IMS)
+                .build()
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.let { cm ->
+                cm.registerNetworkCallback(imsRequest, imsNetworkCallback, handler)
+                imsCallbackRegistered = true
+            }
+        }.onFailure { e -> Log.w(TAG, "cannot register IMS network callback", e) }
+
+        runCatching {
+            getSystemService(SubscriptionManager::class.java)?.let { sm ->
+                sm.addOnSubscriptionsChangedListener(handlerExecutor, subscriptionsChangedListener)
+                subListenerRegistered = true
+            }
+        }.onFailure { e -> Log.w(TAG, "cannot register subscriptions listener", e) }
+
+        handler.post { syncActiveSubscriptions() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        val toRestore: List<TelephonyManager>
+        synchronized(radioLock) {
+            destroyed = true
+            toRestore = radioDownTms.values.toList()
+            radioDownTms.clear()
+        }
+
+        if (imsCallbackRegistered) {
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)
+                    ?.unregisterNetworkCallback(imsNetworkCallback)
+            }
+            imsCallbackRegistered = false
+        }
+        if (subListenerRegistered) {
+            runCatching {
+                getSystemService(SubscriptionManager::class.java)
+                    ?.removeOnSubscriptionsChangedListener(subscriptionsChangedListener)
+            }
+            subListenerRegistered = false
+        }
+
         handler.removeCallbacksAndMessages(null)
+        val teardownLatch = CountDownLatch(1)
+        val posted =
+            handler.post {
+                try {
+                    for (state in trackedSubs.values) {
+                        runCatching {
+                            state.telephonyManager.unregisterTelephonyCallback(state.callback)
+                        }
+                    }
+                    trackedSubs.clear()
+                    activeImsNetworks.clear()
+                    for (tm in toRestore) {
+                        runCatching { tm.setRadioPower(true) }
+                            .onFailure { e ->
+                                Log.e(TAG, "cannot restore radio power on destroy", e)
+                            }
+                    }
+                } finally {
+                    teardownLatch.countDown()
+                }
+            }
+        if (posted && toRestore.isNotEmpty()) {
+            runCatching { teardownLatch.await(DESTROY_RESTORE_WAIT_MS, TimeUnit.MILLISECONDS) }
+        } else if (!posted && toRestore.isNotEmpty()) {
+            for (tm in toRestore) {
+                runCatching { tm.setRadioPower(true) }
+                    .onFailure { e -> Log.e(TAG, "cannot restore radio power on destroy", e) }
+            }
+        }
         handlerThread.quitSafely()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun check() {
-        val subId = SubscriptionManager.getDefaultVoiceSubscriptionId()
-        if (!SubscriptionManager.isValidSubscriptionId(subId)) {
-            reset()
+    private fun syncActiveSubscriptions() {
+        if (destroyed) return
+        val subManager = getSystemService(SubscriptionManager::class.java) ?: return
+        val baseTm = getSystemService(TelephonyManager::class.java) ?: return
+
+        val activeSubs: List<SubscriptionInfo> =
+            try {
+                subManager.activeSubscriptionInfoList.orEmpty()
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot query active subscriptions", e)
+                return
+            }
+
+        healAllowedNetworkTypes(activeSubs, baseTm)
+
+        val activeIds =
+            activeSubs
+                .map { it.subscriptionId }
+                .filter { SubscriptionManager.isValidSubscriptionId(it) }
+                .toSet()
+
+        val removed = trackedSubs.keys.filter { it !in activeIds }
+        for (subId in removed) {
+            val state = trackedSubs.remove(subId) ?: continue
+            handler.removeCallbacks(state.checkRunnable)
+            runCatching { state.telephonyManager.unregisterTelephonyCallback(state.callback) }
+            healedSubIds.remove(subId)
+            if (DEBUG) Log.d(TAG, "Stopped tracking removed sub $subId")
+        }
+
+        for (subId in activeIds) {
+            if (trackedSubs.containsKey(subId)) continue
+            val tm = baseTm.createForSubscriptionId(subId)
+            val callback = SubTelephonyCallback(subId)
+            val checkRunnable = Runnable { evaluateSub(subId) }
+            val state = SubHealState(subId, tm, callback, checkRunnable)
+            state.lastServiceState = runCatching { tm.serviceState }.getOrNull()
+            runCatching { tm.registerTelephonyCallback(handlerExecutor, callback) }
+                .onSuccess {
+                    trackedSubs[subId] = state
+                    if (DEBUG) Log.d(TAG, "Tracking sub $subId")
+                    if (isOnLteOrNr(state.lastServiceState) && !hasImsNetworkForSub(subId)) {
+                        scheduleCheck(subId, INITIAL_CHECK_DELAY_MS)
+                    }
+                }
+                .onFailure { e -> Log.w(TAG, "cannot register TelephonyCallback for sub $subId", e) }
+        }
+    }
+
+    private fun handleServiceStateChanged(subId: Int, serviceState: ServiceState) {
+        if (destroyed) return
+        val state = trackedSubs[subId] ?: return
+        state.lastServiceState = serviceState
+        if (!isOnLteOrNr(serviceState)) {
+            resetSub(state)
+            return
+        }
+        if (hasImsNetworkForSub(subId)) {
+            resetSub(state)
+            return
+        }
+        if (!state.checkScheduled && state.attempts < MAX_ATTEMPTS) {
+            scheduleCheck(subId, STRIKE_INTERVAL_MS)
+        }
+    }
+
+    private fun onImsAvailable(subId: Int?) {
+        if (subId != null) {
+            trackedSubs[subId]?.let { resetSub(it) }
+        } else {
+            for (state in trackedSubs.values) {
+                resetSub(state)
+            }
+        }
+    }
+
+    private fun resumeChecksDeferredForCall() {
+        if (isAnyCallActive()) return
+        for (state in trackedSubs.values) {
+            if (!state.deferredForCall) continue
+            state.deferredForCall = false
+            scheduleCheck(state.subId, STRIKE_INTERVAL_MS)
+        }
+    }
+
+    private fun scheduleCheck(subId: Int, delayMs: Long) {
+        val state = trackedSubs[subId] ?: return
+        handler.removeCallbacks(state.checkRunnable)
+        state.checkScheduled = true
+        handler.postDelayed(state.checkRunnable, delayMs)
+    }
+
+    private fun resetSub(state: SubHealState) {
+        if (state.strikes != 0 || state.attempts != 0 || state.checkScheduled) {
+            if (DEBUG) Log.d(TAG, "sub ${state.subId} healthy/idle, clearing counters")
+        }
+        handler.removeCallbacks(state.checkRunnable)
+        state.checkScheduled = false
+        state.deferredForCall = false
+        state.strikes = 0
+        state.attempts = 0
+        state.quietUntilElapsedMs = 0L
+    }
+
+    private fun evaluateSub(subId: Int) {
+        if (destroyed) return
+        val state = trackedSubs[subId] ?: return
+        state.checkScheduled = false
+
+        if (hasImsNetworkForSub(subId)) {
+            resetSub(state)
             return
         }
 
-        // An IMS network on any transport is a healthy state - over IWLAN it
-        // means VoWiFi carries the registration and no cellular PDN is due.
-        if (hasImsNetwork()) {
-            reset()
+        val serviceState =
+            state.lastServiceState ?: runCatching { state.telephonyManager.serviceState }.getOrNull()
+        if (!isOnLteOrNr(serviceState)) {
+            resetSub(state)
             return
         }
 
-        val telephonyManager =
-            getSystemService(TelephonyManager::class.java).createForSubscriptionId(subId)
-
-        if (!isOnLteOrNr(telephonyManager)) {
-            // On 2G/3G, or out of service, the PDN is *supposed* to be gone.
-            reset()
-            return
-        }
-
-        // Toggling the setting under an active call would tear the call down.
-        if (telephonyManager.callState != TelephonyManager.CALL_STATE_IDLE) return
-
-        // If the user turned VoLTE off there is nothing to heal.
         val volteEnabled =
             try {
                 ImsMmTelManager.createForSubscriptionId(subId).isAdvancedCallingSettingEnabled
@@ -140,75 +340,119 @@ class ImsHealService : Service() {
                 return
             }
         if (!volteEnabled) {
-            reset()
+            resetSub(state)
             return
         }
 
-        strikes++
-        if (DEBUG) Log.d(TAG, "no IMS network on LTE/NR, strike $strikes/$STRIKES_BEFORE_POKE")
-        if (strikes < STRIKES_BEFORE_POKE) return
-
-        val now = SystemClock.uptimeMillis()
-        if (now < quietUntil) return
-        if (attempts >= MAX_ATTEMPTS) {
-            // The network itself may simply have no IMS here - stop nagging the
-            // modem and wait for the RAT to change, which resets the counters.
-            if (DEBUG) Log.d(TAG, "giving up after $attempts pokes")
+        if (isAnyCallActive()) {
+            if (DEBUG) Log.d(TAG, "call active across device, deferring IMS heal for sub $subId")
+            state.deferredForCall = true
             return
         }
 
-        attempts++
-        quietUntil = now + COOLDOWN_MS
-        poke(telephonyManager)
+        state.strikes++
+        if (DEBUG) {
+            Log.d(TAG, "sub $subId no IMS on LTE/NR, strike ${state.strikes}/$STRIKES_BEFORE_POKE")
+        }
+        if (state.strikes < STRIKES_BEFORE_POKE) {
+            scheduleCheck(subId, STRIKE_INTERVAL_MS)
+            return
+        }
+
+        if (state.attempts >= MAX_ATTEMPTS) {
+            if (DEBUG) Log.d(TAG, "sub $subId giving up after ${state.attempts} pokes")
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (now < state.quietUntilElapsedMs) {
+            scheduleCheck(subId, state.quietUntilElapsedMs - now)
+            return
+        }
+
+        if (!poke(state)) {
+            scheduleCheck(subId, POKE_GAP_MS + 1_000L)
+            return
+        }
+        state.attempts++
+        state.strikes = 0
+        state.quietUntilElapsedMs = now + COOLDOWN_MS
+        if (state.attempts < MAX_ATTEMPTS) {
+            scheduleCheck(subId, POST_POKE_VERIFY_DELAY_MS)
+        }
     }
 
-    /**
-     * Cycles radio power, so the modem rebuilds its IMS bearer state and asks
-     * for the PDN again. This is the airplane-mode cure minus Wi-Fi and
-     * Bluetooth; the AP-side alternatives do not reach the stuck state.
-     */
-    private fun poke(telephonyManager: TelephonyManager) {
-        Log.i(TAG, "IMS missing on LTE/NR, cycling radio power (attempt $attempts)")
-        try {
-            telephonyManager.setRadioPower(false)
-        } catch (e: Exception) {
-            Log.e(TAG, "cannot power the radio down", e)
-            return
+    private fun poke(state: SubHealState): Boolean {
+        val subId = state.subId
+        val tm = state.telephonyManager
+        synchronized(radioLock) {
+            if (destroyed) return false
+            if (radioDownTms.isNotEmpty()) {
+                if (DEBUG) Log.d(TAG, "another radio poke is already in flight; skipping sub $subId")
+                return false
+            }
+            Log.i(
+                TAG,
+                "sub $subId IMS missing on LTE/NR, cycling radio power (attempt ${state.attempts + 1})",
+            )
+            try {
+                tm.setRadioPower(false)
+                radioDownTms[subId] = tm
+            } catch (e: Exception) {
+                Log.e(TAG, "cannot power the radio down for sub $subId", e)
+                return false
+            }
         }
         handler.postDelayed(
             {
+                val toRestore =
+                    synchronized(radioLock) {
+                        if (destroyed) return@postDelayed
+                        radioDownTms.remove(subId)
+                    } ?: return@postDelayed
                 try {
-                    telephonyManager.setRadioPower(true)
+                    toRestore.setRadioPower(true)
                 } catch (e: Exception) {
-                    // Leaving the radio down would be far worse than the bug.
-                    Log.e(TAG, "cannot power the radio back up", e)
+                    Log.e(TAG, "cannot power the radio back up for sub $subId", e)
                 }
             },
             POKE_GAP_MS,
         )
+        return true
     }
 
-    private fun reset() {
-        if (strikes != 0 || attempts != 0) {
-            if (DEBUG) Log.d(TAG, "healthy again, clearing counters")
+    private fun hasImsNetworkForSub(subId: Int): Boolean {
+        if (activeImsNetworks.isEmpty()) return false
+        for (netSubId in activeImsNetworks.values) {
+            if (netSubId == subId) return true
+            if (netSubId == null && trackedSubs.size <= 1) return true
         }
-        strikes = 0
-        attempts = 0
-        quietUntil = 0L
+        return false
     }
 
-    private fun hasImsNetwork(): Boolean {
-        val connectivityManager = getSystemService(ConnectivityManager::class.java)
-        return connectivityManager.allNetworks.any {
-            connectivityManager
-                .getNetworkCapabilities(it)
-                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_IMS) == true
+    private fun extractSubId(caps: NetworkCapabilities?): Int? {
+        val spec = caps?.networkSpecifier as? TelephonyNetworkSpecifier ?: return null
+        val subId = spec.subscriptionId
+        return if (SubscriptionManager.isValidSubscriptionId(subId)) subId else null
+    }
+
+    private fun isAnyCallActive(): Boolean {
+        val telecomInCall =
+            runCatching { getSystemService(TelecomManager::class.java)?.isInCall == true }
+                .getOrDefault(false)
+        if (telecomInCall) return true
+        for (state in trackedSubs.values) {
+            val callState =
+                runCatching { state.telephonyManager.callStateForSubscription }
+                    .getOrDefault(TelephonyManager.CALL_STATE_IDLE)
+            if (callState != TelephonyManager.CALL_STATE_IDLE) return true
         }
+        return false
     }
 
-    private fun isOnLteOrNr(telephonyManager: TelephonyManager): Boolean {
+    private fun isOnLteOrNr(serviceState: ServiceState?): Boolean {
         val registrationInfo =
-            telephonyManager.serviceState?.getNetworkRegistrationInfo(
+            serviceState?.getNetworkRegistrationInfo(
                 NetworkRegistrationInfo.DOMAIN_PS,
                 AccessNetworkConstants.TRANSPORT_TYPE_WWAN,
             ) ?: return false
@@ -221,32 +465,141 @@ class ImsHealService : Service() {
         }
     }
 
+    private fun healAllowedNetworkTypes(
+        activeSubs: List<SubscriptionInfo>,
+        baseTm: TelephonyManager,
+    ) {
+        if (!globalModeSanitized) {
+            try {
+                val rawModes = Settings.Global.getString(contentResolver, PREFERRED_NETWORK_MODE)
+                if (!rawModes.isNullOrEmpty()) {
+                    val parts = rawModes.split(",")
+                    if (parts.any { it.trim() in INVALID_MODES }) {
+                        val sanitized =
+                            parts.joinToString(",") { part ->
+                                if (part.trim() in INVALID_MODES) SAFE_DEFAULT_MODE else part.trim()
+                            }
+                        Settings.Global.putString(
+                            contentResolver,
+                            PREFERRED_NETWORK_MODE,
+                            sanitized,
+                        )
+                        Log.i(TAG, "Sanitized $PREFERRED_NETWORK_MODE: $rawModes -> $sanitized")
+                    }
+                }
+                globalModeSanitized = true
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot sanitize $PREFERRED_NETWORK_MODE", e)
+            }
+        }
+
+        for (subInfo in activeSubs) {
+            val subId = subInfo.subscriptionId
+            if (!SubscriptionManager.isValidSubscriptionId(subId)) continue
+            if (subId in healedSubIds) continue
+
+            val perSubKey = "$PREFERRED_NETWORK_MODE$subId"
+            runCatching {
+                val rawPerSub = Settings.Global.getString(contentResolver, perSubKey)?.trim()
+                if (rawPerSub != null && rawPerSub in INVALID_MODES) {
+                    Settings.Global.putString(contentResolver, perSubKey, SAFE_DEFAULT_MODE)
+                    Log.i(TAG, "Sanitized $perSubKey: $rawPerSub -> $SAFE_DEFAULT_MODE")
+                }
+            }.onFailure { e -> Log.w(TAG, "cannot sanitize $perSubKey", e) }
+
+            try {
+                val tm = baseTm.createForSubscriptionId(subId)
+                val userMask =
+                    tm.getAllowedNetworkTypesForReason(
+                        TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER
+                    )
+                val hasInvalidMtkBits = (userMask and RAF_INVALID_MTK) != 0L
+                val hasLteOrNr = (userMask and RAF_LTE_OR_NR) != 0L
+                val missingRequiredBase =
+                    (userMask and RAF_GSM) == 0L || (hasLteOrNr && (userMask and RAF_WCDMA) == 0L)
+
+                if (userMask != 0L && !hasInvalidMtkBits && !missingRequiredBase) {
+                    healedSubIds.add(subId)
+                    continue
+                }
+
+                val healedMask =
+                    when {
+                        userMask == 0L -> RAF_NR_LTE_GSM_WCDMA
+                        (userMask and TelephonyManager.NETWORK_TYPE_BITMASK_NR) != 0L ->
+                            RAF_NR_LTE_GSM_WCDMA
+                        (userMask and
+                            (TelephonyManager.NETWORK_TYPE_BITMASK_LTE or
+                                TelephonyManager.NETWORK_TYPE_BITMASK_LTE_CA)) != 0L ->
+                            RAF_LTE_GSM_WCDMA
+                        else -> RAF_GSM_WCDMA
+                    }
+                Log.i(
+                    TAG,
+                    "Healing invalid user allowed network types for sub $subId: $userMask -> $healedMask",
+                )
+                tm.setAllowedNetworkTypesForReason(
+                    TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER,
+                    healedMask,
+                )
+                healedSubIds.add(subId)
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot heal allowed network types for sub $subId", e)
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "ImsHeal"
         private val DEBUG = Log.isLoggable(TAG, Log.DEBUG)
+        private const val PREFERRED_NETWORK_MODE = "preferred_network_mode"
+        private const val SAFE_DEFAULT_MODE = "26"
+        private val INVALID_MODES = setOf("35", "33", "32")
 
-        /*
-         * The tester's outage lasted until he reached for airplane mode, so
-         * there is no measured upper bound on how long the modem stays quiet -
-         * but a healthy re-attach puts the PDN back within ~6 s (measured on
-         * the developer's device, LTE returning after a 7 minute 2G soak).
-         * Three strikes 15 s apart means a poke lands ~45 s into an outage,
-         * comfortably clear of a slow-but-working recovery.
-         */
-        private const val POLL_INTERVAL_MS = 15_000L
+        private val RAF_GSM =
+            TelephonyManager.NETWORK_TYPE_BITMASK_GSM or
+                TelephonyManager.NETWORK_TYPE_BITMASK_GPRS or
+                TelephonyManager.NETWORK_TYPE_BITMASK_EDGE
+
+        private val RAF_WCDMA =
+            TelephonyManager.NETWORK_TYPE_BITMASK_UMTS or
+                TelephonyManager.NETWORK_TYPE_BITMASK_HSDPA or
+                TelephonyManager.NETWORK_TYPE_BITMASK_HSUPA or
+                TelephonyManager.NETWORK_TYPE_BITMASK_HSPA or
+                TelephonyManager.NETWORK_TYPE_BITMASK_HSPAP
+
+        private val RAF_CDMA =
+            TelephonyManager.NETWORK_TYPE_BITMASK_CDMA or
+                TelephonyManager.NETWORK_TYPE_BITMASK_1xRTT or
+                TelephonyManager.NETWORK_TYPE_BITMASK_EVDO_0 or
+                TelephonyManager.NETWORK_TYPE_BITMASK_EVDO_A or
+                TelephonyManager.NETWORK_TYPE_BITMASK_EVDO_B or
+                TelephonyManager.NETWORK_TYPE_BITMASK_EHRPD
+
+        private val RAF_INVALID_MTK =
+            TelephonyManager.NETWORK_TYPE_BITMASK_TD_SCDMA or RAF_CDMA
+
+        private val RAF_LTE_OR_NR =
+            TelephonyManager.NETWORK_TYPE_BITMASK_LTE or
+                TelephonyManager.NETWORK_TYPE_BITMASK_LTE_CA or
+                TelephonyManager.NETWORK_TYPE_BITMASK_NR
+
+        private val RAF_GSM_WCDMA = RAF_GSM or RAF_WCDMA
+        private val RAF_LTE_GSM_WCDMA =
+            RAF_GSM_WCDMA or
+                TelephonyManager.NETWORK_TYPE_BITMASK_LTE or
+                TelephonyManager.NETWORK_TYPE_BITMASK_LTE_CA
+        private val RAF_NR_LTE_GSM_WCDMA =
+            RAF_LTE_GSM_WCDMA or TelephonyManager.NETWORK_TYPE_BITMASK_NR
+
+        private const val INITIAL_CHECK_DELAY_MS = 60_000L
+        private const val STRIKE_INTERVAL_MS = 15_000L
+        private const val POST_POKE_VERIFY_DELAY_MS = 30_000L
         private const val STRIKES_BEFORE_POKE = 3
-
-        /** Let the stack settle after boot before judging it. */
-        private const val FIRST_POLL_DELAY_MS = 60_000L
-
-        /** The radio has to stay down long enough for the modem to let go. */
         private const val POKE_GAP_MS = 3_000L
-
-        /** A radio cycle plus a full re-attach and IMS registration fits here. */
         private const val COOLDOWN_MS = 180_000L
-
-        /** Beyond this the network, not the modem, is the one without IMS. */
         private const val MAX_ATTEMPTS = 3
+        private const val DESTROY_RESTORE_WAIT_MS = 500L
 
         fun startService(context: Context) {
             context.startServiceAsUser(
