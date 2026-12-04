@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-FileCopyrightText: AxionOS
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <bool name="config_supportSmartPixels">true</bool>
+    <bool name="config_disableSmartPixelsOnUDFPS">true</bool>
+
+    <bool name="config_supportScreenOffUdfps">true</bool>
+
+</resources>

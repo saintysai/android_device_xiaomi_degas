@@ -4,8 +4,10 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-          package="android.overlay.degas">
-    <overlay android:targetPackage="android"
-             android:isStatic="true"
-             android:priority="100" />
+    package="android.overlay.degas">
+
+    <overlay
+        android:targetPackage="android"
+        android:isStatic="true"
+        android:priority="200" />
 </manifest>
