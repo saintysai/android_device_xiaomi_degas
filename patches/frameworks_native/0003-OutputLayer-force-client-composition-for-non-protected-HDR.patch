@@ -1,0 +1,23 @@
+diff --git a/services/surfaceflinger/CompositionEngine/src/OutputLayer.cpp b/services/surfaceflinger/CompositionEngine/src/OutputLayer.cpp
+index 4c74965..e13421c 100644
+--- a/services/surfaceflinger/CompositionEngine/src/OutputLayer.cpp
++++ b/services/surfaceflinger/CompositionEngine/src/OutputLayer.cpp
+@@ -644,8 +644,17 @@ void OutputLayer::updateCompositionState(
+ 
+     // These are evaluated every frame as they can potentially change at any
+     // time.
++    // On MediaTek HWC (MT6897), AOSP SurfaceFlinger runs the panel in SDR PQ mode
++    // (ModeID 14/15) which lacks HLG/HDR10 MDP_HDR XML tables; handing non-protected
++    // HLG/ST2084 buffers to MML_DC causes mmlpq onLoadXML Size Error and black frames.
++    // Route non-protected HLG/ST2084 layers to RenderEngine (GPU) while keeping UI,
++    // SDR video, and protected DRM content on HWC/MML.
++    const int32_t layerTransfer = state.dataspace & HAL_DATASPACE_TRANSFER_MASK;
++    const bool forceClientForMtkHdr = !layerFEState->hasProtectedContent &&
++            (layerTransfer == HAL_DATASPACE_TRANSFER_HLG ||
++             layerTransfer == HAL_DATASPACE_TRANSFER_ST2084);
+     if (layerFEState->forceClientComposition || !profile.isDataspaceSupported(state.dataspace) ||
+-        forceClientComposition) {
++        forceClientComposition || forceClientForMtkHdr) {
+         state.forceClientComposition = true;
+     }
+ }

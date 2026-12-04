@@ -20,20 +20,21 @@ Camera  | 50 MP (wide) + 50 MP (telephoto) + 12 MP (ultrawide), 32 MP (front)
 
 This branch (`lineage-24.0`) is kept free of ROM-specific flags so it can be forked or adapted to any Android 17 ROM.
 
-1. Sync dependencies using `degas.xml` (copy to `.repo/local_manifests/degas.xml`) or `lineage.dependencies`.
-2. Apply out-of-tree patches from `patches/`:
+1. Sync public dependencies using `degas.xml` (copy to `.repo/local_manifests/degas.xml`) or `lineage.dependencies`.
+2. Apply out-of-tree hardware patches from `patches/`:
    ```sh
    bash device/xiaomi/degas/patches/apply-patches.sh --apply "$ANDROID_BUILD_TOP"
    ```
-3. Run the offline validator after edits:
+3. Run the 12-stage offline validator and unit tests after edits:
    ```sh
-   python3 device/xiaomi/degas/tools/validate-tree.py
+   python3 device/xiaomi/degas/tools/validate-tree.py --strict --official --profile lineage-24.0
+   python3 -m unittest discover -s device/xiaomi/degas/tools/tests -v
    ```
 
 ## Porting to another Android 17 ROM
 
 - Copy or rename `lineage_degas.mk` to `<rom>_degas.mk`, update `AndroidProducts.mk` and `PRODUCT_NAME`, and replace `vendor/lineage/config/common_full_phone.mk` with your ROM's common phone makefile.
 - In `BoardConfig.mk`, adjust `-include vendor/lineage/config/BoardConfigReservedSize.mk` if your ROM ships reserved-size rules under a different `vendor/<rom>` path.
-- `device.mk` guards `OpenEUICC`, `NcmTetheringOverlay`, `LineageApertureOverlayDegas`, and `vendor.lineage.health-service.default` automatically when those packages are absent from the ROM tree.
-- For ROMs with a software FaceUnlock app (such as Evolution X), set `TARGET_PROVIDES_FACE_UNLOCK_HAL := true` in your ROM product makefile so it uses degas's native `mifaced` HAL instead of conflicting permissions.
-- Optional vendor repos (`vendor/xiaomi/miuicamera`, `vendor/xiaomi/degas-dolby`, `vendor/xiaomi/degas-charge`) are inherited via `inherit-product-if-exists` and skipped when absent.
+- `device.mk` guards `OpenEUICC`, `LineageApertureOverlayDegas`, `LineageDialerDegas`, `PowerOffAlarm`, `PowerOffAlarmOverlayDegas`, and `vendor.lineage.health-service.default` automatically when those packages are absent from the ROM tree.
+- Hardware Face Unlock (`mifaced`) is controlled via `TARGET_PROVIDES_FACE_UNLOCK_HAL` (set in both `BoardConfig.mk` and the product makefile before `device.mk`). Set it to `false` on ROMs that ship a software FaceUnlock app (such as ParanoidSense or Halcyon FaceUnlock) to omit `mifaced`, `configs/vintf/face.xml`, `sepolicy/face`, and `DegasSettingsFaceHalOverlay` cleanly.
+- Optional vendor add-on trees (`vendor/xiaomi/miuicamera`, `vendor/xiaomi/degas-dolby`, `vendor/xiaomi/degas-charge`) are guarded via `inherit-product-if-exists` and `wildcard` checks and skipped cleanly when absent.

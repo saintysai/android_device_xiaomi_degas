@@ -50,7 +50,7 @@ Substantially rewritten or newly authored components include, among others:
     parts/src/.../display/AodService.kt                new
     parts/src/.../touch/TouchFeatureWrapper.kt         new
     parts/src/.../touch/TouchGestureService.kt         new
-    overlay/, overlay-lineage/, rro_overlays/          new
+    overlay/                                           new
     patches/                                           new
     degas.xml                                          new
     udfps/UdfpsHandler.cpp                 rewritten
@@ -92,7 +92,7 @@ Apache-2.0.
 --------------------------------------------------------------------------------
 
 The following files were extracted from the Xiaomi 14T stock firmware
-(HyperOS, OS3.0.4.0.WNEMIXM) and adapted. They are the work of Xiaomi Inc.
+(HyperOS, OS3.0.306.0.WNEEUXM) and adapted. They are the work of Xiaomi Inc.
 and/or MediaTek Inc. and are NOT licensed under Apache-2.0. No license to
 redistribute them is claimed or granted here.
 
@@ -105,17 +105,25 @@ redistribute them is claimed or granted here.
     init/fstab.mt6897
     init/fstab.enableswap
     configs/audio/audio_effects.xml
+    configs/audio/audio_effects_dolby.xml
     configs/audio/audio_policy_configuration.xml
+    configs/media/media_codecs.xml
     configs/media/media_codecs_c2.xml
+    configs/media/media_codecs_c2_mtk.xml
+    configs/media/media_codecs_c2_with_dolby_audio.xml
+    configs/media/media_codecs_c2_with_dolby_vision.xml
+    configs/media/media_codecs_dolby_vision.xml
     configs/media/media_codecs_performance.xml
     configs/media/media_profiles_V1_0.xml
+    configs/nfc/libnfc-nci.conf
+    configs/nfc/libnfc-nxp.conf
     configs/thermald-devices.conf
     configs/permissions/privapp-permissions-com.mediatek.ims.xml
     configs/permissions/privapp-permissions-com.mediatek.telephony.xml
     configs/sensors/hals.conf                             (in part)
     init/ueventd.xiaomi.rc                                (in part)
     manifest.xml                                          (in part)
-    audio/android.hardware.audio.service.mediatek.rc
+    audio/android.hardware.audio.service.degas.rc
     system_dlkm.modules.load
     vendor_dlkm.modules.load
     vendor_ramdisk.modules.load
@@ -139,6 +147,7 @@ and are not licensed by it.
 --------------------------------------------------------------------------------
 
     proprietary-files.txt
+    proprietary-files-face.txt
     proprietary-firmware.txt
 
 These files are lists of file paths and hashes, not the files themselves. No

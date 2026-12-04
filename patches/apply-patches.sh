@@ -6,7 +6,7 @@ MODE="${1:---apply}"
 TOP="${2:-$PWD}"
 
 usage() {
-    echo "Usage: $0 [--apply|--status|--revert] [/path/to/rom-root]" >&2
+    echo "Usage: $0 [--apply|--status|--revert] [<rom-root>]" >&2
     exit 1
 }
 
@@ -22,18 +22,15 @@ PATCH_ROOT="$(cd "$(dirname "$0")" && pwd)"
 # Format: "tier|target_repo|relative_patch_path"
 # tier: required (hardware/build breakage if missing) or optional (UI/ROM-dependent)
 PATCHES=(
-    "optional|hardware/mediatek|hardware_mediatek/0001-bluetooth-audio-disable-vendor-variant.patch"
-    "optional|hardware/mediatek|hardware_mediatek/0002-usb-gadget-do-not-link-nonexistent-mass_storage-on-mtp.patch"
-    "optional|device/mediatek/sepolicy_vndr|device_mediatek_sepolicy_vndr/0001-drop-duplicate-typec-genfscon-for-A17.patch"
     "required|external/wpa_supplicant_8|external_wpa_supplicant_8/0001-nl80211-do-not-advertise-WPA_VERSION_3-for-SAE-on-MTK-gen4m.patch"
-    "required|frameworks/opt/telephony|frameworks_opt_telephony/0001-UiccPort-set-isEs10-for-ISD-R-logical-channel-APDUs.patch"
+    "required|frameworks/base|frameworks_base/0001-udfps-session-refresh-rate.patch"
+    "required|frameworks/base|frameworks_base/0004-RecentsTransitionHandler-consume-unchanged-home-changes.patch"
+    "required|frameworks/base|frameworks_base/0005-udfps-idle-aod-refresh-rate.patch"
     "required|frameworks/native|frameworks_native/0001-Scheduler-do-not-resync-hw-vsync-on-a-powered-off-display.patch"
     "required|frameworks/native|frameworks_native/0002-SurfaceFlinger-do-not-mode-set-a-powered-off-display.patch"
-    "required|frameworks/base|frameworks_base/0003-udfps-hold-refresh-rate-while-overlay-shown.patch"
-    "optional|frameworks/base|frameworks_base/0002-BatteryStats-ignore-implausible-charge-time-from-health-HAL.patch"
+    "required|frameworks/native|frameworks_native/0003-OutputLayer-force-client-composition-for-non-protected-HDR.patch"
+    "required|frameworks/opt/telephony|frameworks_opt_telephony/0001-UiccPort-set-isEs10-for-ISD-R-logical-channel-APDUs.patch"
     "required|packages/apps/Settings|packages_apps_Settings/0001-settings-subscription-network-selection.patch"
-    "optional|packages/apps/Settings|packages_apps_Settings/0002-FingerprintEnrollEnrolling-keep-skip-button-off-low-udfps.patch"
-    "optional|packages/apps/Launcher3|packages_apps_Launcher3/0001-Launcher3-do-not-blur-the-wallpaper-during-a-drag.patch"
 )
 
 rc=0

@@ -1,0 +1,56 @@
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/recents/RecentsTransitionHandler.java b/libs/WindowManager/Shell/src/com/android/wm/shell/recents/RecentsTransitionHandler.java
+index 770297905..7d04dd3d3 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/recents/RecentsTransitionHandler.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/recents/RecentsTransitionHandler.java
+@@ -457,6 +457,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
+         private int mPipTaskId = -1;
+         private WindowContainerToken mRecentsTask = null;
+         private int mRecentsTaskId = -1;
++        private boolean mRecentsIsHome = false;
+         private TransitionInfo mInfo = null;
+         private TransitionInfo mMergingInfo;
+         private boolean mOpeningSeparateHome = false;
+@@ -677,6 +678,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
+             mPendingPauseSnapshotsForCancel = null;
+             mPipTaskId = -1;
+             mPipTask = null;
++            mRecentsIsHome = false;
+             mPipTransaction = null;
+             mPendingRunnerFinishCb = null;
+             mPendingFinishTransition = null;
+@@ -812,9 +814,11 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
+                 if (taskInfo != null && taskInfo.topActivityType == ACTIVITY_TYPE_RECENTS) {
+                     mRecentsTask = taskInfo.token;
+                     mRecentsTaskId = taskInfo.taskId;
++                    mRecentsIsHome = false;
+                 } else if (taskInfo != null && taskInfo.topActivityType == ACTIVITY_TYPE_HOME) {
+                     mRecentsTask = taskInfo.token;
+                     mRecentsTaskId = taskInfo.taskId;
++                    mRecentsIsHome = true;
+                 }
+             }
+             if (mRecentsTask == null && !hasPausingTasks) {
+@@ -1297,8 +1301,22 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
+                                 "display change") /* action */);
+                         return;
+                     }
++                    final boolean isUnchangedSameHomeTask = isLeafTask
++                            && taskInfo != null
++                            && taskInfo.topActivityType == ACTIVITY_TYPE_HOME
++                            && (isRecentsTask || mRecentsIsHome)
++                            && !change.hasFlags(TransitionInfo.FLAG_IS_DISPLAY)
++                            && change.getStartAbsBounds().equals(change.getEndAbsBounds())
++                            && (change.getLastParent() == null
++                                    || change.getLastParent().equals(change.getParent()))
++                            && change.getStartRotation() == change.getEndRotation();
+                     // Don't consider stationary & non-leaf changes as changing apps.
+-                    if (isLeafTask && !TransitionUtil.isStationary(change)) {
++                    if (isUnchangedSameHomeTask) {
++                        ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
++                                "[%d]   Non-interesting home change in task=%d", mInstanceId,
++                                taskInfo.taskId);
++                        hasInterestingTaskChanges = false;
++                    } else if (isLeafTask && !TransitionUtil.isStationary(change)) {
+                         hasChangingApp = true;
+                         // Check if the changing app is moving to top and fullscreen. This handles
+                         // the case where we moved from desktop to recents and launching a desktop

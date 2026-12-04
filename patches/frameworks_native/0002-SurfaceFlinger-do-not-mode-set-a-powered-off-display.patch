@@ -1,10 +1,11 @@
 From: Mikhail Mlhcnn <mikhail@advnirr.org>
 Subject: [PATCH] SurfaceFlinger: do not mode-set a powered-off display
 
-Rebased for Android 17 (Evolution X cnb) bundled multi-display modeset loop:
-mark shouldDropModeRequests/canApplyAllModes when !display->isPoweredOn() so
-pending mode requests are dropped through the standard cleanup path instead of
-driving MediaTek composer into a 144 Hz screen-off vsync storm.
+Rebased for Android 17 bundled multi-display modeset loop and extended for
+DOZE_SUSPEND: mark shouldDropModeRequests/canApplyAllModes when
+!display->isRefreshable() so pending mode requests are dropped through the
+standard cleanup path instead of driving MediaTek composer into a 144 Hz
+screen-off/AOD-suspend vsync storm.
 
 diff --git a/services/surfaceflinger/SurfaceFlinger.cpp b/services/surfaceflinger/SurfaceFlinger.cpp
 index e1b4943..44edb15 100644
@@ -14,13 +15,13 @@ index e1b4943..44edb15 100644
              }
              auto& desiredMode = desiredModeIt->second;
  
-+            // Do not drive a mode set into a powered-off panel. It cannot be completed
-+            // there, and on MediaTek the composer answers such a request by emitting
-+            // vsync callbacks for the requested timeline forever - measured at ~143/s
-+            // with the screen off, pinning SurfaceFlinger at ~18% of a core until the
-+            // display powers back on. Drop the request instead; policy re-evaluates on
-+            // power-on.
-+            if (!display->isPoweredOn()) {
++            // Do not drive a mode set into an OFF or DOZE_SUSPEND panel. It cannot be
++            // completed there, and on MediaTek the composer answers such a request by
++            // emitting vsync callbacks for the requested timeline forever - measured at
++            // ~143/s with the screen off, pinning SurfaceFlinger at ~18% of a core until
++            // the display resumes. Drop the request instead; policy re-evaluates on
++            // wake.
++            if (!display->isRefreshable()) {
 +                shouldDropModeRequests = true;
 +                canApplyAllModes = false;
 +                continue;

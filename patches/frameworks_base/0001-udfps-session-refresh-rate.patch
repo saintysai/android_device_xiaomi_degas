@@ -1,30 +1,19 @@
-From: Mikhail Mlhcnn <mikhail@advnirr.org>
-Subject: [PATCH] udfps: hold a configurable refresh rate while the overlay is shown
-
-Rebased for Android 17 (Evolution X cnb): adds config_udfpsRefreshRate (0 =
-default AOSP behavior), holds the configured refresh rate for the full UDFPS
-overlay lifetime so local HBM never flashes from per-touch mode switches, and
-dispatches UI ready immediately on finger down.
-
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
-index 51643470..821fab49 100644
+index a19202f..ff3dcfb 100644
 --- a/core/res/res/values/config.xml
 +++ b/core/res/res/values/config.xml
-@@ -3575,6 +3575,12 @@
+@@ -3556,6 +3556,9 @@
      <!-- When true, udfps vote is ignored. This feature is disabled by default. -->
      <bool name="config_ignoreUdfpsVote">false</bool>
  
-+    <!-- Refresh rate, in Hz, to hold for the whole time the UDFPS overlay is shown, instead of
-+         voting for the highest refresh rate on every touch. For panels whose local HBM runs at
-+         a fixed rate and which flash when the display mode changes while it is lit. 0 keeps the
-+         default per-touch vote for the highest refresh rate. -->
++    <!-- Fixed physical rate for an optical UDFPS session; 0 uses per-touch votes. -->
 +    <integer name="config_udfpsRefreshRate">0</integer>
 +
      <!-- Controls if local secondary displays should be private or not. Value specified in the array
           represents physical port address of each display and display in this list will be marked
           as private.
 diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
-index b06b74b4..8f0794c9 100644
+index f20a2b6..0d9fb3c 100644
 --- a/core/res/res/values/symbols.xml
 +++ b/core/res/res/values/symbols.xml
 @@ -458,6 +458,7 @@
@@ -36,21 +25,19 @@ index b06b74b4..8f0794c9 100644
    <java-symbol type="bool" name="config_enableVirtualDeviceManager" />
    <java-symbol type="array" name="config_localPrivateDisplayPorts" />
 diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsController.java b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsController.java
-index 49c2e6ba..7f607855 100644
+index f189327..b5e95f4 100644
 --- a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsController.java
 +++ b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsController.java
-@@ -202,6 +202,10 @@ public class UdfpsController implements DozeReceiver, Dumpable {
+@@ -195,6 +195,8 @@ public class UdfpsController implements DozeReceiver, Dumpable {
      @NonNull private final MSDLPlayer mMsdlPlayer;
      private final Lazy<SceneInteractor> mSceneInteractorLazy;
      private final boolean mIgnoreRefreshRate;
-+    // Hold the UDFPS refresh rate vote for the whole time the overlay is shown rather than per
-+    // touch (config_udfpsRefreshRate), so the display mode never changes under a lit sensor.
 +    private final boolean mHoldRefreshRateWhileShown;
-+    private boolean mRefreshRateHeld;
++    @Nullable private UdfpsDisplayModeProvider mHeldDisplayMode;
      private final KeyguardTransitionInteractor mKeyguardTransitionInteractor;
  
      // Currently the UdfpsController supports a single UDFPS sensor. If devices have multiple
-@@ -808,6 +812,8 @@ public class UdfpsController implements DozeReceiver, Dumpable {
+@@ -738,6 +740,8 @@ public class UdfpsController implements DozeReceiver, Dumpable {
          mUserActivityNotifier = userActivityNotifier;
          mIgnoreRefreshRate = mContext.getResources()
                      .getBoolean(R.bool.config_ignoreUdfpsVote);
@@ -59,42 +46,42 @@ index 49c2e6ba..7f607855 100644
          // The fingerprint manager is queried for UDFPS before this class is constructed, so the
          // fingerprint manager should never be null.
          mFingerprintManager = checkNotNull(fingerprintManager);
-@@ -1003,6 +1009,10 @@ public class UdfpsController implements DozeReceiver, Dumpable {
+@@ -872,6 +876,10 @@ public class UdfpsController implements DozeReceiver, Dumpable {
              mOnFingerDown = false;
              mAttemptedToDismissKeyguard = false;
              mOrientationListener.enable();
 +            if (mHoldRefreshRateWhileShown && mUdfpsDisplayMode != null && isOptical()) {
-+                mUdfpsDisplayMode.enable(() -> { });
-+                mRefreshRateHeld = true;
++                mHeldDisplayMode = mUdfpsDisplayMode;
++                mHeldDisplayMode.enable(() -> { });
 +            }
              if (mFingerprintManager != null) {
                  mFingerprintManager.onUdfpsUiEvent(FingerprintManager.UDFPS_UI_OVERLAY_SHOWN,
                          overlay.getRequestId(), mSensorProps.sensorId);
-@@ -1041,6 +1051,10 @@ public class UdfpsController implements DozeReceiver, Dumpable {
-             } catch (IllegalArgumentException e) {
-                 Log.w(TAG, "hideUdfpsOverlay | view already detached", e);
+@@ -891,6 +899,10 @@ public class UdfpsController implements DozeReceiver, Dumpable {
+                 onFingerUp(mOverlay.getRequestId(), oldView);
              }
-+            if (mRefreshRateHeld && mUdfpsDisplayMode != null) {
-+                mUdfpsDisplayMode.disable(() -> { });
-+                mRefreshRateHeld = false;
+             final boolean removed = mOverlay.hide();
++            if (mHeldDisplayMode != null) {
++                mHeldDisplayMode.disable(() -> { });
++                mHeldDisplayMode = null;
 +            }
              mKeyguardViewManager.hideAlternateBouncer(
                      /* updateScrim */ true,
                      /* clearDismissAction */ false
-@@ -1307,7 +1321,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
+@@ -1117,7 +1129,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
+ 
          final View view = mOverlay.getTouchOverlay();
          if (isOptical() && view instanceof UdfpsTouchOverlay udfpsView) {
-             mOverlay.setIlluminationRequested(true);
 -            if (mIgnoreRefreshRate) {
 +            if (mIgnoreRefreshRate || mHoldRefreshRateWhileShown) {
                  dispatchOnUiReady(requestId);
              } else {
                  udfpsView.configureDisplay(() -> dispatchOnUiReady(requestId));
 diff --git a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
-index 49379999..06168c81 100644
+index a633547..d99b92d 100644
 --- a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
 +++ b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
-@@ -2943,14 +2943,35 @@ public class DisplayModeDirector {
+@@ -2905,14 +2905,31 @@ public class DisplayModeDirector {
          private void updateVoteLocked(int displayId, boolean enabled, int votePriority) {
              final Vote vote;
              if (enabled) {
@@ -110,10 +97,6 @@ index 49379999..06168c81 100644
              mVotesStorage.updateVote(displayId, votePriority, vote);
          }
  
-+        /**
-+         * config_udfpsRefreshRate when the display supports it, otherwise the highest refresh
-+         * rate, which is what this vote has always asked for.
-+         */
 +        @GuardedBy("mLock")
 +        private float getUdfpsRefreshRateLocked(int displayId) {
 +            final int configured = mContext.getResources()
