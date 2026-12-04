@@ -1240,6 +1240,135 @@ ro.vendor.mtk_log_hide_gps=1
             self.assertIn("c2.android.aac.decoder", msgs2)
             self.assertIn("can-swap-width-height", msgs2)
 
+    def test_powerhint_monotonic_values_and_hex_pm_qos(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = build_clean_tree(Path(td), profile="axion-2.9")
+            powerhint_path = root / "configs/powerhint.json"
+            base = json.loads(powerhint_path.read_text(encoding="utf-8"))
+            base["Nodes"].append(
+                {
+                    "Name": "Dex2oatThreads",
+                    "Path": "vendor.powerhal.dalvik.vm.dex2oat-threads",
+                    "Values": ["1", "2", "4", "6", "8"],
+                    "Type": "Property",
+                }
+            )
+            base["Nodes"].append(
+                {
+                    "Name": "CustomDescKnob",
+                    "Path": "vendor.powerhal.custom",
+                    "Values": ["300", "200", "100"],
+                    "Type": "Property",
+                }
+            )
+            for node in base["Nodes"]:
+                if node["Name"] == "PMQoSCpuDmaLatency":
+                    node["Values"] = ["1a", "33", "64", "ff"]
+            for act in base["Actions"]:
+                if act.get("Node") == "PMQoSCpuDmaLatency":
+                    act["Value"] = "33"
+            base["Actions"].append(
+                {"PowerHint": "LOW_POWER", "Node": "Dex2oatThreads", "Duration": 0, "Value": "2"}
+            )
+            base["Actions"].append(
+                {"PowerHint": "LOW_POWER", "Node": "CustomDescKnob", "Duration": 0, "Value": "200"}
+            )
+            write_file(root, "configs/powerhint.json", json.dumps(base, indent=2))
+            v_ok = self._run(root, profile="axion-2.9")
+            self.assertEqual(v_ok.errors, [], f"Unexpected errors on valid powerhint: {v_ok.errors}")
+            self.assertEqual(v_ok.warnings, [], f"Unexpected warnings on valid powerhint: {v_ok.warnings}")
+
+            bad1 = json.loads(json.dumps(base))
+            for node in bad1["Nodes"]:
+                if node["Name"] == "Dex2oatThreads":
+                    node["Values"] = ["1", "6", "2", "8"]
+                elif node["Name"] == "PMQoSCpuDmaLatency":
+                    node["Values"] = ["33", "zz"]
+            write_file(root, "configs/powerhint.json", json.dumps(bad1, indent=2))
+            v_bad1 = self._run(root, profile="axion-2.9")
+            msgs1 = "\n".join(self._error_messages(v_bad1, "stage08_thermal_powerhal"))
+            self.assertIn("Node Dex2oatThreads numeric Values must be monotonic", msgs1)
+            self.assertIn("Node PMQoSCpuDmaLatency Values must be valid base-16 strings", msgs1)
+
+            bad2 = json.loads(json.dumps(base))
+            for node in bad2["Nodes"]:
+                if node["Name"] == "PMQoSCpuDmaLatency":
+                    node["Values"] = ["64", "33"]
+                    node["DefaultIndex"] = 0
+            write_file(root, "configs/powerhint.json", json.dumps(bad2, indent=2))
+            v_bad2 = self._run(root, profile="axion-2.9")
+            msgs2 = "\n".join(self._error_messages(v_bad2, "stage08_thermal_powerhal"))
+            self.assertIn("Node PMQoSCpuDmaLatency hex Values must be strictly ascending", msgs2)
+            self.assertIn("Node PMQoSCpuDmaLatency must not set DefaultIndex=0", msgs2)
+
+            bad3 = json.loads(json.dumps(base))
+            for node in bad3["Nodes"]:
+                if node["Name"] == "PMQoSCpuDmaLatency":
+                    node["Values"] = ["0x33", "64"]
+            for act in bad3["Actions"]:
+                if act.get("Node") == "PMQoSCpuDmaLatency":
+                    act["Value"] = "0x33"
+            write_file(root, "configs/powerhint.json", json.dumps(bad3, indent=2))
+            v_bad3 = self._run(root, profile="axion-2.9")
+            msgs3 = "\n".join(self._error_messages(v_bad3, "stage08_thermal_powerhal"))
+            self.assertIn("Node PMQoSCpuDmaLatency Values must be valid base-16 strings", msgs3)
+            self.assertIn("4 bytes", msgs3)
+
+    def test_thermal_duplicate_sensors_and_callback_thresholds(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = build_clean_tree(Path(td), profile="axion-2.9")
+            valid_thermal = {
+                "Sensors": [
+                    {
+                        "Name": "CPU",
+                        "Type": "CPU",
+                        "ZoneName": "soc_max",
+                        "HotThreshold": ["NaN", "NaN", "NaN", 85.0, 90.0, 100.0, 117.0],
+                    },
+                    {
+                        "Name": "battery",
+                        "Type": "BATTERY",
+                        "HotThreshold": ["NaN", "NaN", "NaN", 50.0, 55.0, 59.0, 60.0],
+                        "SendCallback": True,
+                    },
+                    {
+                        "Name": "mtktsAP",
+                        "Type": "SKIN",
+                        "HotThreshold": ["NaN", 41.0, 45.0, 50.0, 60.0, 70.0, 80.0],
+                        "ColdThreshold": ["NaN", "NaN", 10.0, 5.0, 0.0, -5.0, -10.0],
+                        "HotHysteresis": [0.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
+                        "SendCallback": True,
+                        "BindedCdevInfo": [{"CdevRequest": "lcd-backlight", "LimitInfo": [0, 0, 0, 1, 2, 3, 4]}],
+                    },
+                ],
+                "CoolingDevices": [
+                    {"Name": "lcd-backlight", "Type": "DISPLAY"},
+                    {"Name": "flashlight_cooler", "Type": "FLASHLIGHT"},
+                ],
+            }
+            write_file(root, "configs/thermal_info_config.json", json.dumps(valid_thermal, indent=2))
+            v_ok = self._run(root, profile="axion-2.9")
+            self.assertEqual(v_ok.errors, [], f"Unexpected errors on valid thermal config: {v_ok.errors}")
+            self.assertEqual(v_ok.warnings, [], f"Unexpected warnings on valid thermal config: {v_ok.warnings}")
+
+            bad_dup = json.loads(json.dumps(valid_thermal))
+            bad_dup["Sensors"][1]["HotThreshold"] = ["NaN", 41.0, 45.0, 45.0, 50.0, 60.0, 70.0]
+            bad_dup["Sensors"][2]["ColdThreshold"] = ["NaN", "NaN", 10.0, 10.0, 5.0, 0.0, -5.0]
+            bad_dup["Sensors"].append(
+                {
+                    "Name": "CPU",
+                    "Type": "CPU",
+                    "ZoneName": "soc_max",
+                    "HotThreshold": ["NaN", "NaN", "NaN", 85.0, 90.0, 100.0, 117.0],
+                }
+            )
+            write_file(root, "configs/thermal_info_config.json", json.dumps(bad_dup, indent=2))
+            v_bad = self._run(root, profile="axion-2.9")
+            msgs = "\n".join(self._error_messages(v_bad, "stage08_thermal_powerhal"))
+            self.assertIn("Duplicate Sensor name 'CPU'", msgs)
+            self.assertIn("SendCallback sensor 'battery' has duplicate HotThreshold value 45.0", msgs)
+            self.assertIn("SendCallback sensor 'mtktsAP' has duplicate ColdThreshold value 10.0", msgs)
+
 
 if __name__ == "__main__":
     unittest.main()
