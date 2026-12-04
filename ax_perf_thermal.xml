@@ -137,7 +137,7 @@
         </scenes>
 
         <apps>
-            <app pkgs="com.antutu.ABenchMark,com.andromeda.androbench2,com.primatelabs.geekbench5,com.primatelabs.geekbench6,net.kishonti.gfxbench.v50000.corporate">
+            <app pkgs="com.andromeda.androbench2,com.antutu.ABenchMark,com.primatelabs.geekbench5,com.primatelabs.geekbench6,net.kishonti.gfxbench.v50000.corporate">
                 <level id="8">
                     <action unit="cpu" status="0"/>
                 </level>
@@ -163,7 +163,7 @@
 
             <app pkgs="com.android.camera,org.lineageos.aperture" scene="axcamera_photo_preview"/>
 
-            <app pkgs="com.google.android.apps.maps,com.waze,com.autonavi.minimap,com.baidu.BaiduMap,org.microg.tools.selfupdate">
+            <app pkgs="com.autonavi.minimap,com.baidu.BaiduMap,com.google.android.apps.maps,com.waze,org.microg.tools.selfupdate">
                 <level id="7">
                     <action unit="cpu" status="12"/>
                 </level>
@@ -172,7 +172,7 @@
                 </level>
             </app>
 
-            <app pkgs="com.tencent.tmgp.pubgmhd,com.epicgames.fortnite,com.miHoYo.GenshinImpact,com.miHoYo.hkrpg,com.mojang.minecraftpe,com.HoYoverse.hkrpgoversea,com.miHoYo.Yuanshen,com.pubg.imobile,com.activision.callofduty.shooter,com.dts.freefireth,com.dts.freefiremax">
+            <app pkgs="com.HoYoverse.hkrpgoversea,com.activision.callofduty.shooter,com.dts.freefiremax,com.dts.freefireth,com.epicgames.fortnite,com.miHoYo.GenshinImpact,com.miHoYo.Yuanshen,com.miHoYo.hkrpg,com.mojang.minecraftpe,com.pubg.imobile,com.tencent.tmgp.pubgmhd">
                 <level id="5">
                     <action unit="cpu" status="8"/>
                     <action unit="gpu" status="4"/>
