@@ -7,6 +7,8 @@
 
 #include <aidl/android/hardware/soundtrigger3/BnSoundTriggerHw.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace aidl::android::hardware::soundtrigger3 {
@@ -23,8 +25,14 @@ static_assert(sizeof(BnSoundTriggerHw) == 80,
 
 class SoundTriggerHw : public BnSoundTriggerHw {
   public:
+    static constexpr size_t kPrebuiltStorageSize = 512;
+
     SoundTriggerHw();
     virtual ~SoundTriggerHw();
+    SoundTriggerHw(const SoundTriggerHw&) = delete;
+    SoundTriggerHw& operator=(const SoundTriggerHw&) = delete;
+    SoundTriggerHw(SoundTriggerHw&&) = delete;
+    SoundTriggerHw& operator=(SoundTriggerHw&&) = delete;
 
     ndk::ScopedAStatus getProperties(Properties* _aidl_return) override;
 
@@ -84,7 +92,13 @@ class SoundTriggerHw : public BnSoundTriggerHw {
     //
     // Reserve well past 216 so the layout stays valid even if a member we
     // cannot see from here sits beyond the constructor's reach.
-    alignas(8) uint8_t mPrebuiltStorage[512];
+    alignas(8) std::array<uint8_t, kPrebuiltStorageSize> mPrebuiltStorage;
 };
+
+static_assert(sizeof(SoundTriggerHw) >=
+                      sizeof(BnSoundTriggerHw) + SoundTriggerHw::kPrebuiltStorageSize,
+              "SoundTriggerHw storage too small for prebuilt implementation");
+static_assert(alignof(SoundTriggerHw) >= alignof(void*),
+              "SoundTriggerHw alignment must satisfy pointer alignment");
 
 }  // namespace aidl::android::hardware::soundtrigger3

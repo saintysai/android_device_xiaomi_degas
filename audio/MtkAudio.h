@@ -7,6 +7,8 @@
 
 #include <aidl/vendor/mediatek/hardware/audio/BnMtkAudio.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace aidl::vendor::mediatek::hardware::audio {
@@ -19,8 +21,14 @@ static_assert(sizeof(BnMtkAudio) == 80,
 
 class MtkAudio : public BnMtkAudio {
   public:
+    static constexpr size_t kPrebuiltStorageSize = 512;
+
     MtkAudio();
     virtual ~MtkAudio();
+    MtkAudio(const MtkAudio&) = delete;
+    MtkAudio& operator=(const MtkAudio&) = delete;
+    MtkAudio(MtkAudio&&) = delete;
+    MtkAudio& operator=(MtkAudio&&) = delete;
 
     ndk::ScopedAStatus setAudioParameterChangedCallback(
             const std::shared_ptr<IAudioParameterChangedCallback>& callback, int32_t cbkKey,
@@ -36,7 +44,12 @@ class MtkAudio : public BnMtkAudio {
     // builds members in place at this+80 and this+96 while
     // sizeof(BnMtkAudio) is 80. No crash has been traced to this one, but the
     // overflow is the same kind and it is silent.
-    alignas(8) uint8_t mPrebuiltStorage[512];
+    alignas(8) std::array<uint8_t, kPrebuiltStorageSize> mPrebuiltStorage;
 };
+
+static_assert(sizeof(MtkAudio) >= sizeof(BnMtkAudio) + MtkAudio::kPrebuiltStorageSize,
+              "MtkAudio storage too small for prebuilt implementation");
+static_assert(alignof(MtkAudio) >= alignof(void*),
+              "MtkAudio alignment must satisfy pointer alignment");
 
 }
