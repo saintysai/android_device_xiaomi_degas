@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+
+<!--
+     Optional Dolby Vision Codec2 declarations.
+     Install and include ONLY when vendor/xiaomi/degas-dolby/codec/codec.mk is staged
+     with DEGAS_DOLBY_VISION := true (so dolbycodec2 and IComponentStore/dolby exist).
+     Legacy OMX.MTK.VIDEO.DECODER.HEVC{,.secure} aliases are intentionally omitted to
+     avoid colliding with c2.mtk.hevc.decoder{,.secure}.
+-->
+<Included>
+    <Decoders>
+        <MediaCodec name="c2.dolby.decoder.hevc" type="video/dolby-vision">
+            <Limit name="size" min="16x16" max="4096x2176" />
+            <Limit name="bitrate" range="1-160000000" />
+            <Feature name="adaptive-playback" />
+            <Feature name="can-swap-width-height" value="1" />
+            <Limit name="concurrent-instances" max="15" />
+            <Limit name="performance-point-3840x2160" value="60" />
+            <Limit name="performance-point-1920x1079" value="180" />
+            <Limit name="performance-point-1920x1080" value="120" />
+        </MediaCodec>
+        <MediaCodec name="c2.dolby.decoder.hevc.secure" type="video/dolby-vision">
+            <Limit name="size" min="16x16" max="1920x1088" />
+            <Feature name="secure-playback" required="true" />
+            <Feature name="adaptive-playback" />
+            <Limit name="concurrent-instances" max="15" />
+            <Limit name="performance-point-1920x1088" value="30" />
+        </MediaCodec>
+    </Decoders>
+</Included>

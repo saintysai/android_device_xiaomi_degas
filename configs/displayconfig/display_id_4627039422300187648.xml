@@ -1,4 +1,8 @@
-<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
 <displayConfiguration>
     <screenBrightnessMap>
         <point>
@@ -22,6 +26,7 @@
             <nits>4500.0</nits>
         </point>
     </screenBrightnessMap>
+
     <highBrightnessMode enabled="true">
         <transitionPoint>0.499938</transitionPoint>
         <minimumLux>5882</minimumLux>
@@ -44,6 +49,12 @@
             </point>
         </sdrHdrRatioMap>
     </highBrightnessMode>
+
     <ambientLightHorizonLong>1500</ambientLightHorizonLong>
     <ambientLightHorizonShort>1000</ambientLightHorizonShort>
+
+    <screenBrightnessRampFastDecrease>0.415903</screenBrightnessRampFastDecrease>
+    <screenBrightnessRampFastIncrease>0.415903</screenBrightnessRampFastIncrease>
+    <screenBrightnessRampSlowDecrease>0.2409</screenBrightnessRampSlowDecrease>
+    <screenBrightnessRampSlowIncrease>0.2409</screenBrightnessRampSlowIncrease>
 </displayConfiguration>
