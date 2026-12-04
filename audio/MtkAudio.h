@@ -14,6 +14,9 @@ namespace aidl::vendor::mediatek::hardware::audio {
 using ::aidl::vendor::mediatek::hardware::audio::IAudioParameterChangedCallback;
 using ::aidl::vendor::mediatek::hardware::audio::Result;
 
+static_assert(sizeof(BnMtkAudio) == 80,
+              "Prebuilt vendor.mediatek.hardware.audio-impl expects members at this+80");
+
 class MtkAudio : public BnMtkAudio {
   public:
     MtkAudio();
@@ -36,4 +39,4 @@ class MtkAudio : public BnMtkAudio {
     alignas(8) uint8_t mPrebuiltStorage[512];
 };
 
-} // namespace aidl::vendor::mediatek::hardware::audio
+}

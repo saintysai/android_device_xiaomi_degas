@@ -115,7 +115,7 @@ redistribute them is claimed or granted here.
     configs/sensors/hals.conf                             (in part)
     init/ueventd.xiaomi.rc                                (in part)
     manifest.xml                                          (in part)
-    audio/android.hardware.audio.service.mediatek.rc
+    audio/android.hardware.audio.service.degas.rc
     system_dlkm.modules.load
     vendor_dlkm.modules.load
     vendor_ramdisk.modules.load

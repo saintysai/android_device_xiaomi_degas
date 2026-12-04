@@ -4,9 +4,10 @@
 //
 
 cc_binary {
-    name: "android.hardware.audio.service.mediatek",
+    name: "android.hardware.audio.service.degas",
+    overrides: ["android.hardware.audio.service.mediatek"],
 
-    init_rc: ["android.hardware.audio.service.mediatek.rc"],
+    init_rc: ["android.hardware.audio.service.degas.rc"],
     relative_install_path: "hw",
     vendor: true,
 
@@ -19,15 +20,15 @@ cc_binary {
     ],
 
     shared_libs: [
-        "libcutils",
+        "libbase",
         "libbinder",
         "libbinder_ndk",
+        "libcutils",
         "libhidlbase",
         "liblog",
         "libutils",
-        "libhardware",
         "android.hardware.soundtrigger3-impl",
-        "android.hardware.soundtrigger3-V3-ndk",
+        "android.hardware.soundtrigger3-V1-ndk",
         "vendor.mediatek.hardware.audio-impl",
         "vendor.mediatek.hardware.audio-V1-ndk",
     ],
@@ -37,10 +38,14 @@ cc_library_shared {
     name: "android.hardware.soundtrigger3-impl",
     relative_install_path: "hw",
     soc_specific: true,
+    compile_multilib: "64",
+    installable: false,
 }
 
 cc_library_shared {
     name: "vendor.mediatek.hardware.audio-impl",
     relative_install_path: "hw",
     soc_specific: true,
+    compile_multilib: "64",
+    installable: false,
 }
