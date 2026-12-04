@@ -1648,6 +1648,41 @@ class TreeValidator:
                                 self.rel(ppath),
                                 "GpuDvfsLoadingStep boost '15' must precede '771' (e.g. ['15', '771', '4'])",
                             )
+                    elif name == "PMQoSCpuDmaLatency" or node.get("Path") == "/dev/cpu_dma_latency":
+                        bad_hex = [
+                            v for v in vals
+                            if not isinstance(v, str) or not re.fullmatch(r"[0-9a-fA-F]+", v)
+                        ]
+                        if bad_hex:
+                            self.err(
+                                "powerhint",
+                                self.rel(ppath),
+                                f"Node {name} Values must be valid base-16 strings (invalid: {bad_hex!r})",
+                            )
+                        else:
+                            hex_vals = [int(v, 16) for v in vals]
+                            if hex_vals != sorted(hex_vals) or len(set(hex_vals)) != len(hex_vals):
+                                self.err(
+                                    "powerhint",
+                                    self.rel(ppath),
+                                    f"Node {name} hex Values must be strictly ascending (lowest latency first)",
+                                )
+                            if def_idx == 0 and len(hex_vals) > 1:
+                                self.err(
+                                    "powerhint",
+                                    self.rel(ppath),
+                                    f"Node {name} must not set DefaultIndex=0",
+                                )
+                    elif len(vals) > 1 and all(
+                        isinstance(v, str) and re.fullmatch(r"-?\d+", v) for v in vals
+                    ):
+                        nums = [int(v) for v in vals]
+                        if nums != sorted(nums) and nums != sorted(nums, reverse=True):
+                            self.err(
+                                "powerhint",
+                                self.rel(ppath),
+                                f"Node {name} numeric Values must be monotonic",
+                            )
 
                 used_nodes: set[str] = set()
                 defined_hints: set[str] = set()
