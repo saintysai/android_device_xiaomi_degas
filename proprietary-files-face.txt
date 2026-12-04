@@ -1,0 +1,5 @@
+vendor/bin/hw/mifaced
+vendor/etc/init/miface.rc
+vendor/etc/init/miface_start_with_system_boot.rc
+vendor/etc/permissions/android.hardware.biometrics.face.xml
+vendor/lib64/libmiface.so

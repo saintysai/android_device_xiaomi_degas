@@ -1,8 +1,13 @@
 #!/usr/bin/env -S PYTHONPATH=../../../tools/extract-utils python3
 #
-# SPDX-FileCopyrightText: 2024 The LineageOS Project
+# SPDX-FileCopyrightText: 2024-2026 The LineageOS Project
 # SPDX-License-Identifier: Apache-2.0
 #
+
+import hashlib
+import subprocess
+import sys
+from pathlib import Path
 
 from extract_utils.fixups_blob import (
     blob_fixup,
@@ -20,8 +25,118 @@ from extract_utils.main import (
 namespace_imports = [
     'device/xiaomi/degas',
     'hardware/mediatek',
-    'hardware/xiaomi'
+    'hardware/xiaomi',
 ]
+
+THERMAL_AES_KEY = b'thermalopenssl.h'
+THERMAL_AES_IV = b'thermalopenssl.h'
+THERMAL_NOLIMITS_STOCK_SHA256 = (
+    'cbd6b4e7f3ba29a1995411591f544e6dd32fe490356cba205a147384e2924031'
+)
+THERMAL_NOLIMITS_PATCHED_SHA256 = (
+    '10ee39cb83cf1038419c5be395ca70ec0a61ad35384e39aa5a0ac951dae3d0ff'
+)
+THERMAL_NOLIMITS_OLD_BAT = (
+    'trig\t35000\t35800\t36500\t39500\t41000\t42000\t43000\n'
+    'clr\t33000\t35000\t35800\t38800\t39500\t41000\t42000\n'
+    'target\t101\t404\t707\t1010\t1111\t1414\t1515\n'
+)
+THERMAL_NOLIMITS_NEW_BAT = (
+    'trig\t35000\t36500\t37500\t38000\t38600\t40800\t41500\t43000\t44000\t45000\n'
+    'clr\t33000\t35000\t36500\t37500\t38200\t38500\t40800\t41500\t43000\t44000\n'
+    'target\t200\t400\t602\t804\t907\t1007\t1109\t1211\t1414\t1515\n'
+)
+
+
+def _aes128_cbc_decrypt(data: bytes) -> bytes:
+    try:
+        from cryptography.hazmat.primitives import padding as sym_padding
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        decryptor = Cipher(
+            algorithms.AES(THERMAL_AES_KEY), modes.CBC(THERMAL_AES_IV)
+        ).decryptor()
+        padded = decryptor.update(data) + decryptor.finalize()
+        unpadder = sym_padding.PKCS7(128).unpadder()
+        return unpadder.update(padded) + unpadder.finalize()
+    except ImportError:
+        proc = subprocess.run(
+            [
+                'openssl', 'enc', '-d', '-aes-128-cbc',
+                '-K', THERMAL_AES_KEY.hex(), '-iv', THERMAL_AES_IV.hex(),
+            ],
+            input=data,
+            capture_output=True,
+            check=True,
+        )
+        return proc.stdout
+
+
+def _aes128_cbc_encrypt(plaintext: bytes) -> bytes:
+    try:
+        from cryptography.hazmat.primitives import padding as sym_padding
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        padder = sym_padding.PKCS7(128).padder()
+        padded = padder.update(plaintext) + padder.finalize()
+        encryptor = Cipher(
+            algorithms.AES(THERMAL_AES_KEY), modes.CBC(THERMAL_AES_IV)
+        ).encryptor()
+        return encryptor.update(padded) + encryptor.finalize()
+    except ImportError:
+        proc = subprocess.run(
+            [
+                'openssl', 'enc', '-e', '-aes-128-cbc',
+                '-K', THERMAL_AES_KEY.hex(), '-iv', THERMAL_AES_IV.hex(),
+            ],
+            input=plaintext,
+            capture_output=True,
+            check=True,
+        )
+        return proc.stdout
+
+
+def patch_thermal_nolimits_bytes(data: bytes) -> bytes:
+    digest = hashlib.sha256(data).hexdigest()
+    if digest == THERMAL_NOLIMITS_PATCHED_SHA256:
+        return data
+    if digest != THERMAL_NOLIMITS_STOCK_SHA256:
+        print(
+            f'WARNING: odm/etc/thermal-nolimits.conf SHA-256 mismatch '
+            f'(got {digest}, expected stock {THERMAL_NOLIMITS_STOCK_SHA256}); '
+            'leaving stock file unmodified.',
+            file=sys.stderr,
+        )
+        return data
+
+    plaintext = _aes128_cbc_decrypt(data).decode('utf-8')
+    if plaintext.count(THERMAL_NOLIMITS_OLD_BAT) != 1:
+        print(
+            'WARNING: [NOLIMITS-MONITOR-BAT] table signature not unique in '
+            'odm/etc/thermal-nolimits.conf; leaving stock file unmodified.',
+            file=sys.stderr,
+        )
+        return data
+
+    patched_text = plaintext.replace(
+        THERMAL_NOLIMITS_OLD_BAT, THERMAL_NOLIMITS_NEW_BAT, 1
+    )
+    ciphertext = _aes128_cbc_encrypt(patched_text.encode('utf-8'))
+    out_digest = hashlib.sha256(ciphertext).hexdigest()
+    if out_digest != THERMAL_NOLIMITS_PATCHED_SHA256:
+        raise ValueError(
+            f'thermal-nolimits.conf round-trip SHA-256 mismatch: {out_digest}'
+        )
+    return ciphertext
+
+
+def fix_thermal_nolimits_conf(ctx, file, file_path, *args, **kwargs):
+    path = Path(file_path)
+    original = path.read_bytes()
+    patched = patch_thermal_nolimits_bytes(original)
+    if patched != original:
+        path.write_bytes(patched)
+
 
 def lib_fixup_vendor_suffix(lib: str, partition: str, *args, **kwargs):
     return f'{lib}-{partition}' if partition == 'vendor' else None
@@ -33,6 +148,17 @@ lib_fixups: lib_fixups_user_type = {
      'vendor.mediatek.hardware.apuware.utils-V1-ndk',
      'vendor.mediatek.hardware.apuware.utils@2.0',
      'vendor.mediatek.hardware.videotelephony-V1-ndk'): lib_fixup_vendor_suffix,
+    ('libHISCppAlgos',
+     'libcameraopt',
+     'libcom.xiaomi.hwadapter.decoupleutil',
+     'libcom.xiaomi.hwadapter.postprocinterface',
+     'libhis_face_tracking',
+     'libhis_motion_tracker',
+     'libmialgo_aio_seg',
+     'libmialgo_utils',
+     'libremosaic_wrapper',
+     'vendor.mediatek.hardware.mbrain-V2-ndk',
+     'vendor.mediatek.hardware.pq_aidl-V7-ndk'): lib_fixup_vendor_suffix,
 }
 
 
@@ -41,9 +167,6 @@ blob_fixups: blob_fixups_user_type = {
         .replace_needed('libalsautils.so', 'libalsautils-v34.so')
         .replace_needed('libtinyxml2.so', 'libtinyxml2-v34.so'),
 
-    'vendor/lib64/hw/android.hardware.soundtrigger3-impl.so': blob_fixup()
-        .replace_needed('android.hardware.soundtrigger3-V1-ndk.so', 'android.hardware.soundtrigger3-V3-ndk.so'),
-
     'vendor/lib64/vendor.mediatek.hardware.bluetooth.audio-V1-ndk.so': blob_fixup()
         .replace_needed('android.hardware.audio.common-V1-ndk.so', 'android.hardware.audio.common-V2-ndk.so'),
 
@@ -51,25 +174,59 @@ blob_fixups: blob_fixups_user_type = {
      'vendor/etc/init/hw/init.mi_thermald.rc'): blob_fixup()
         .regex_replace('.*seclabel.*\n', ''),
 
+    'vendor/etc/init/tee-supplicant.rc': blob_fixup()
+        .regex_replace('chown system system /dev/ufs-bsg0', 'chown root system /dev/ufs-bsg0'),
+
+    'odm/etc/init/vendor.xiaomi.hw.touchfeature-service.rc': blob_fixup()
+        .regex_replace(r'    start touch-kmsg-init-sh\n', '')
+        .regex_replace(
+            r'\nservice toucheventcheck /odm/bin/toucheventcheck\n'
+            r'    class main\n'
+            r'    user root\n'
+            r'    group system\n'
+            r'    oneshot\n',
+            '',
+        ),
+
+    'vendor/etc/init/miface.rc': blob_fixup()
+        .regex_replace(r'mkdir /data/vendor/face 775', 'mkdir /data/vendor/face 0775')
+        .regex_replace(
+            r'\nservice odm\.miface /odm/bin/hw/mifaced\n'
+            r'    class hal\n'
+            r'    user system\n'
+            r'    group system\n'
+            r'    disabled\n',
+            '\n',
+        ),
+
+    'vendor/etc/init/miface_start_with_system_boot.rc': blob_fixup()
+        .regex_replace(r'    start odm\.miface\n', ''),
+
+    'odm/etc/thermal-nolimits.conf': blob_fixup()
+        .call(fix_thermal_nolimits_conf, need_tmp_dir=False),
+
     ('vendor/lib64/libarmnn_ndk.mtk.vndk.so',
      'vendor/lib64/mt6897/lib3a.ae.stat.so'): blob_fixup()
         .add_needed('liblog.so'),
 
-    'vendor/lib64/mt6897/libmtkcam_hal_aidl_common.so': blob_fixup()
-        .replace_needed('android.hardware.camera.common-V2-ndk.so', 'android.hardware.camera.common-V1-ndk.so'),
+    ('vendor/lib64/libaaa_afassistctrl.so',
+     'vendor/lib64/libaaa_afassist_V2.so'): blob_fixup()
+        .add_needed('libc++_shared.so'),
 
     ('vendor/lib64/mt6897/libmtkcam_grallocutils.so',
      'vendor/lib64/libmtkcam_grallocutils_aidlv1helper.so'): blob_fixup()
         .replace_needed('android.hardware.graphics.allocator-V1-ndk.so', 'android.hardware.graphics.allocator-V2-ndk.so')
         .replace_needed('android.hardware.graphics.common-V4-ndk.so', 'android.hardware.graphics.common-V7-ndk.so')
-        # same libui unification as the camera blobs below
         .replace_needed('libui.so', 'libui-v34.so'),
 
-    ('odm/lib64/libTrueSight.so',
-     'odm/lib64/libalLDC.so',
-     'odm/lib64/libalAILDC.so',
-     'odm/lib64/libalhLDC.so',
+    ('odm/lib64/libAncHumanVideoBokehV4.so',
+     'odm/lib64/libMiVideoFilter.so',
+     'odm/lib64/libTrueSight.so',
+     'odm/lib64/libwa_widelens_undistort.so',
+     'vendor/etc/camera/beauty/libTrueSight.so',
+     'vendor/etc/camera/ldc/libwa_widelens_undistort.so',
      'vendor/lib64/libMiPhotoFilter.so',
+     'vendor/lib64/libmcve.so',
      'vendor/lib64/mt6897/libneuralnetworks_sl_driver_mtk_prebuilt.so'): blob_fixup()
         .clear_symbol_version('AHardwareBuffer_allocate')
         .clear_symbol_version('AHardwareBuffer_createFromHandle')
@@ -81,13 +238,9 @@ blob_fixups: blob_fixups_user_type = {
         .clear_symbol_version('AHardwareBuffer_release')
         .clear_symbol_version('AHardwareBuffer_unlock'),
 
-    'vendor/lib64/mt6897/libmtkcam_hwnode.jpegnode.so': blob_fixup()
-        .replace_needed('libultrahdr.so', 'libultrahdr-v34.so'),
-
-    (
-        'odm/lib64/camera/plugins/com.xiaomi.plugin.gainmap.so',
-        'odm/lib64/camera/plugins/com.xiaomi.plugin.jpegrAggr.so',
-    ): blob_fixup()
+    ('vendor/lib64/mt6897/libmtkcam_hwnode.jpegnode.so',
+     'odm/lib64/camera/plugins/com.xiaomi.plugin.gainmap.so',
+     'odm/lib64/camera/plugins/com.xiaomi.plugin.jpegrAggr.so'): blob_fixup()
         .replace_needed('libultrahdr.so', 'libultrahdr-v34.so'),
 
     'vendor/lib64/libultrahdr-v34.so': blob_fixup()
@@ -104,7 +257,6 @@ blob_fixups: blob_fixups_user_type = {
      'vendor/lib64/vendor.mediatek.hardware.camera.isphal-V1-ndk.so',
      'vendor/lib64/vendor.mediatek.hardware.pq_aidl-V2-ndk.so',
      'vendor/lib64/vendor.mediatek.hardware.pq_aidl-V4-ndk.so',
-     'vendor/lib64/vendor.mediatek.hardware.pq_aidl-V6-ndk.so',
      'vendor/lib64/vendor.mediatek.hardware.pq_aidl-V7-ndk.so'): blob_fixup()
         .replace_needed('android.hardware.graphics.common-V4-ndk.so', 'android.hardware.graphics.common-V7-ndk.so'),
 
@@ -112,7 +264,7 @@ blob_fixups: blob_fixups_user_type = {
         .replace_needed('android.hardware.sensors-V2-ndk.so', 'android.hardware.sensors-V3-ndk.so'),
 
     ('vendor/etc/init/android.hardware.graphics.allocator-V2-service-mediatek.rc',
-     'vendor/etc/init/android.hardware.graphics.composer@3.2-service.rc' ): blob_fixup()
+     'vendor/etc/init/android.hardware.graphics.composer@3.2-service.rc'): blob_fixup()
         .regex_replace('.*writepid.*\n', ''),
 
     'vendor/lib64/hw/mt6897/vendor.mediatek.hardware.pq_aidl-impl.so': blob_fixup()
@@ -120,14 +272,11 @@ blob_fixups: blob_fixups_user_type = {
         .replace_needed('libui.so', 'libui-v34.so'),
 
     # GraphicBufferMapper::lock/unlock (old libui API removed in A16).
-    #
-    # mihal drags the rest of the camera stack with it: everything below shares
-    # android::GraphicBuffer objects with it, and a process holding both libui
-    # and libui-v34 ends up with two layouts of that class under the same symbol
-    # names. The mismatch corrupts the heap in the vendor tract - caught with
-    # malloc_debug guard on 2026-08-16 (CORRUPTED REAR GUARD in
-    # RealtimePostProcessor::deleteRecord) and gone once these are relinked.
-    ('vendor/lib64/libmicamera_hal_core.so',
+    'vendor/lib64/libmicamera_hal_core.so': blob_fixup()
+        .replace_needed('libui.so', 'libui-v34.so')
+        .replace_needed('libtinyxml2.so', 'libtinyxml2-v34.so'),
+
+    ('vendor/lib64/camera/libzslselectorpool.so',
      'vendor/lib64/libcom.xiaomi.ecoenginemonitor.so',
      'vendor/lib64/libcom.xiaomi.grallocutils.so',
      'vendor/lib64/libcom.xiaomi.pluginutils.so',
@@ -140,23 +289,20 @@ blob_fixups: blob_fixups_user_type = {
      'odm/lib64/camera/plugins/com.xiaomi.plugin.videofilter.so'): blob_fixup()
         .replace_needed('libui.so', 'libui-v34.so'),
 
-    # plain-C SetTaskProfiles came from VNDK v34 libprocessgroup on stock
     'vendor/lib64/libcameraopt.so': blob_fixup()
         .add_needed('libprocessgroup_shim.so'),
 
-    # libmiface carries a vestigial DT_NEEDED on libdumpstateutil, which is a
-    # /system library the vendor namespace cannot reach. It imports ZERO symbols
-    # from it (checked: 0 of its 33 exports are undefined in libmiface), so the
-    # entry is simply dropped instead of shipping a system lib into /vendor.
     'vendor/lib64/libmiface.so': blob_fixup()
         .remove_needed('libdumpstateutil.so'),
 
-    # remosaic_process_gain_set exporter must be loaded first (BIND_NOW)
     'odm/lib64/libmiremosaic.so': blob_fixup()
         .add_needed('libremosaic_wrapper.so'),
 
-    ('odm/lib64/hw/displayfeature.default.so',
+    ('odm/lib64/camera/plugins/com.xiaomi.plugin.mialgoainr.so',
+     'odm/lib64/hw/displayfeature.default.so',
+     'vendor/lib64/libHardwareBacklightcore.so',
      'vendor/lib64/libaudiocloudctrl.so',
+     'vendor/lib64/libmicamera_aidl_provider.so',
      'vendor/lib64/libpqxmlflagparser.so',
      'vendor/lib64/libpqxmlparser.so',
      'vendor/lib64/librt_extamp_intf.so',
@@ -177,6 +323,15 @@ blob_fixups: blob_fixups_user_type = {
     'odm/bin/hw/vendor.xiaomi.sensor.citsensorservice.aidl': blob_fixup()
         .replace_needed('libtinyxml2.so', 'libtinyxml2-v34.so')
         .replace_needed('libui.so', 'libui-v34.so'),
+
+    'vendor/etc/permissions/camera_extensions.xml': blob_fixup()
+        .regex_replace(
+            r'/androidx\.camera\.extensions\.impl\.jar',
+            '/androidx.camera.extensions.impl.xiaomi.jar',
+        ),
+
+    'system_ext/priv-app/ImsService/ImsService.apk': blob_fixup()
+        .apktool_patch('blob-patches/ImsService'),
 }  # fmt: skip
 
 module = ExtractUtilsModule(
@@ -185,7 +340,11 @@ module = ExtractUtilsModule(
     blob_fixups=blob_fixups,
     lib_fixups=lib_fixups,
     namespace_imports=namespace_imports,
-    add_firmware_proprietary_file=True,
+    add_firmware_proprietary_file=False,
+)
+
+module.add_proprietary_file('proprietary-files-face.txt').add_copy_files_guard(
+    'TARGET_PROVIDES_FACE_UNLOCK_HAL', 'true'
 )
 
 if __name__ == '__main__':
