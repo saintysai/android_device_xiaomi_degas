@@ -273,6 +273,184 @@ void applyBatteryCycleCount([[maybe_unused]] InfoT* info, [[maybe_unused]] int32
     }
 }
 
+struct ChargingPoint {
+    int32_t voltageUv{0};
+    int32_t currentUa{0};
+    int64_t powerUw{0};
+};
+
+struct LiveChargingTelemetry {
+    int32_t vbusUv{0};
+    ChargingPoint live{};
+};
+
+void normalizeHealthMetrics(HealthInfo* healthInfo) {
+    if (healthInfo->batteryFullChargeDesignCapacityUah > 0 &&
+        healthInfo->batteryFullChargeDesignCapacityUah < kDesignCapacityMahThreshold) {
+        healthInfo->batteryFullChargeDesignCapacityUah *= static_cast<int32_t>(kMicroPerMilli);
+    }
+
+    const int64_t chargeTimeSecs = healthInfo->batteryChargeTimeToFullNowSeconds;
+    const bool bogusZeroTime = chargeTimeSecs == 0 &&
+                               healthInfo->batteryStatus == BatteryStatus::CHARGING &&
+                               healthInfo->batteryLevel < kFullBatteryLevel;
+    if (chargeTimeSecs > kMaxPlausibleChargeTimeSecs ||
+        chargeTimeSecs < HealthInfo::BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED ||
+        bogusZeroTime) {
+        healthInfo->batteryChargeTimeToFullNowSeconds =
+                HealthInfo::BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED;
+    }
+
+    if (const auto sohPct = readFirstValidSysfsUint(kSohPaths, kMinSohPercent, kMaxSohPercent)) {
+        applyBatterySoh(healthInfo, static_cast<int32_t>(*sohPct));
+    }
+
+    if (const auto cycleCount =
+                readFirstValidSysfsUint(kCycleCountPaths, 0, kMaxPlausibleCycleCount)) {
+        applyBatteryCycleCount(healthInfo, static_cast<int32_t>(*cycleCount));
+    }
+}
+
+LiveChargingTelemetry readLiveChargingTelemetry(const HealthInfo& healthInfo) {
+    int64_t cpIbusTotalUa = 0;
+    if (const auto masterIbus = readSysfsInt(kCpMasterIbusPath); masterIbus && *masterIbus > 0) {
+        cpIbusTotalUa += normalizeCurrentToUa(*masterIbus, kIbusMaThreshold, kMaxValidCurrentUa);
+    }
+    if (const auto slaveIbus = readSysfsInt(kCpSlaveIbusPath); slaveIbus && *slaveIbus > 0) {
+        cpIbusTotalUa += normalizeCurrentToUa(*slaveIbus, kIbusMaThreshold, kMaxValidCurrentUa);
+    }
+    const int32_t cpIbusUa =
+            static_cast<int32_t>(std::min<int64_t>(cpIbusTotalUa, kMaxValidCurrentUa));
+
+    int32_t pmicIbusUa = 0;
+    if (const auto usbInCurr = readSysfsInt(kUsbInputCurrentNowPath);
+        usbInCurr && *usbInCurr > 0) {
+        pmicIbusUa = normalizeCurrentToUa(*usbInCurr, kIbusMaThreshold, kMaxValidCurrentUa);
+    } else if (const auto usbCurr = readSysfsInt(kUsbCurrentNowPath); usbCurr && *usbCurr > 0) {
+        pmicIbusUa = normalizeCurrentToUa(*usbCurr, kIbusMaThreshold, kMaxValidCurrentUa);
+    }
+
+    const bool cpActive = (cpIbusUa > kCpActiveThresholdUa);
+    const int32_t liveIbusUa = cpActive ? cpIbusUa : pmicIbusUa;
+
+    int32_t usbVbusUv = 0;
+    if (const auto usbVbus = readSysfsInt(kUsbVoltageNowPath)) {
+        usbVbusUv = normalizeVoltageToUv(*usbVbus, kMinValidVbusUv, kMaxValidVbusUv);
+    }
+    int32_t cpVbusUv = 0;
+    if (const auto cpVbus = readSysfsInt(kCpMasterVbusPath)) {
+        cpVbusUv = normalizeVoltageToUv(*cpVbus, kMinValidVbusUv, kMaxValidVbusUv);
+    }
+
+    int32_t vbusUv = 0;
+    if (cpActive && cpVbusUv > 0) {
+        vbusUv = cpVbusUv;
+    } else if (usbVbusUv > 0) {
+        vbusUv = usbVbusUv;
+    } else if (cpVbusUv > 0) {
+        vbusUv = cpVbusUv;
+    }
+
+    int32_t batChgUa = 0;
+    if (const auto batCurr = readSysfsInt(kBatteryCurrentNowPath);
+        batCurr && *batCurr < 0 && *batCurr > std::numeric_limits<int32_t>::min()) {
+        batChgUa = std::min(-(*batCurr), kMaxValidCurrentUa);
+    }
+    int32_t batVUv = 0;
+    if (const auto batV = readSysfsInt(kBatteryVoltageNowPath)) {
+        batVUv = normalizeVoltageToUv(*batV, kMinValidBatUv, kMaxValidBatUv);
+    }
+    if (batVUv == 0 && healthInfo.batteryVoltageMillivolts >= kMinValidBatMv &&
+        healthInfo.batteryVoltageMillivolts <= kMaxValidBatMv) {
+        batVUv = healthInfo.batteryVoltageMillivolts * static_cast<int32_t>(kMicroPerMilli);
+    }
+
+    const int64_t pInUw = computePowerUw(vbusUv, liveIbusUa);
+    const int64_t pBatUw = computePowerUw(batVUv, batChgUa);
+
+    LiveChargingTelemetry telemetry{};
+    telemetry.vbusUv = vbusUv;
+    if (pInUw >= pBatUw && pInUw > 0) {
+        telemetry.live = {vbusUv, liveIbusUa, pInUw};
+    } else if (pBatUw > 0) {
+        if (vbusUv >= kMinNominalVbusUv) {
+            telemetry.live = {vbusUv, clampCurrentUa((pBatUw * kMicroPerUnit) / vbusUv), pBatUw};
+        } else {
+            telemetry.live = {batVUv, batChgUa, pBatUw};
+        }
+    }
+    return telemetry;
+}
+
+ChargingPoint computeAdapterCapability(int32_t vbusUv, bool acOnline) {
+    int32_t apdoMaxW = 0;
+    if (const auto apdo = readSysfsUint(kUsbApdoMaxPath);
+        apdo && *apdo > 0 && *apdo <= kMaxApdoWatts) {
+        apdoMaxW = static_cast<int32_t>(*apdo);
+    }
+    uint32_t qcType = 0;
+    if (const auto qc = readSysfsUint(kUsbQuickChargeTypePath); qc && *qc > 0) {
+        qcType = *qc;
+    }
+    const std::string realType = readSysfsString(kUsbRealTypePath).value_or(std::string{});
+
+    const bool isFastAdapter = (apdoMaxW > 0) || (qcType >= 1) || (realType == "USB_PD") ||
+                               (realType == "HVCHG") || realType.starts_with("USB_HVDCP");
+
+    int32_t capVUv = (vbusUv >= kMinNominalVbusUv) ? vbusUv : kDefaultVbusUv;
+    int32_t capIUa = kDefaultUsbCurrentUa;
+
+    if (apdoMaxW > 0) {
+        capVUv = (vbusUv >= kFastChargeVbusThresholdUv)
+                         ? vbusUv
+                         : ((apdoMaxW >= kHighVoltageApdoThresholdW) ? kHighPowerFastVbusUv
+                                                                     : kDefaultFastVbusUv);
+        capIUa = currentFromWattsAndUv(apdoMaxW, capVUv);
+    } else if (qcType >= 2) {
+        capVUv = (vbusUv >= kFastChargeVbusThresholdUv) ? vbusUv : kDefaultFastVbusUv;
+        capIUa = currentFromWattsAndUv(kQcHighWatts, capVUv);
+    } else if (isFastAdapter) {
+        capVUv = (vbusUv >= kFastChargeVbusThresholdUv) ? vbusUv : kDefaultFastVbusUv;
+        capIUa = currentFromWattsAndUv(kFastAdapterDefaultWatts, capVUv);
+    } else if (realType == "DCP" || realType == "CDP" || acOnline) {
+        capIUa = kAcChargerCurrentUa;
+    } else if (realType == "USB_FLOAT") {
+        capIUa = kFloatChargerCurrentUa;
+    }
+
+    return {capVUv, capIUa, computePowerUw(capVUv, capIUa)};
+}
+
+void updateChargingCapabilities(HealthInfo* healthInfo) {
+    if (!healthInfo->chargerAcOnline && !healthInfo->chargerUsbOnline) {
+        return;
+    }
+
+    if (const auto inputSuspend = readSysfsInt(kBatteryInputSuspendPath);
+        inputSuspend && *inputSuspend != 0) {
+        healthInfo->maxChargingVoltageMicrovolts = 0;
+        healthInfo->maxChargingCurrentMicroamps = 0;
+        return;
+    }
+
+    if (healthInfo->batteryStatus == BatteryStatus::DISCHARGING) {
+        return;
+    }
+
+    const LiveChargingTelemetry telemetry = readLiveChargingTelemetry(*healthInfo);
+    const ChargingPoint adapterCap =
+            computeAdapterCapability(telemetry.vbusUv, healthInfo->chargerAcOnline);
+
+    if (healthInfo->batteryStatus == BatteryStatus::CHARGING && telemetry.live.voltageUv > 0 &&
+        telemetry.live.currentUa > 0 && telemetry.live.powerUw > adapterCap.powerUw) {
+        healthInfo->maxChargingVoltageMicrovolts = telemetry.live.voltageUv;
+        healthInfo->maxChargingCurrentMicroamps = clampCurrentUa(telemetry.live.currentUa);
+    } else {
+        healthInfo->maxChargingVoltageMicrovolts = adapterCap.voltageUv;
+        healthInfo->maxChargingCurrentMicroamps = clampCurrentUa(adapterCap.currentUa);
+    }
+}
+
 class DegasHealth : public Health {
   public:
     using Health::Health;
@@ -282,170 +460,8 @@ class DegasHealth : public Health {
         if (!health_info) {
             return;
         }
-
-        if (health_info->batteryFullChargeDesignCapacityUah > 0 &&
-            health_info->batteryFullChargeDesignCapacityUah < kDesignCapacityMahThreshold) {
-            health_info->batteryFullChargeDesignCapacityUah *= static_cast<int32_t>(kMicroPerMilli);
-        }
-
-        const int64_t charge_time_secs = health_info->batteryChargeTimeToFullNowSeconds;
-        const bool bogus_zero_time = charge_time_secs == 0 &&
-                                     health_info->batteryStatus == BatteryStatus::CHARGING &&
-                                     health_info->batteryLevel < kFullBatteryLevel;
-        if (charge_time_secs > kMaxPlausibleChargeTimeSecs ||
-            charge_time_secs < HealthInfo::BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED ||
-            bogus_zero_time) {
-            health_info->batteryChargeTimeToFullNowSeconds =
-                    HealthInfo::BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED;
-        }
-
-        if (const auto soh_pct =
-                    readFirstValidSysfsUint(kSohPaths, kMinSohPercent, kMaxSohPercent)) {
-            applyBatterySoh(health_info, static_cast<int32_t>(*soh_pct));
-        }
-
-        if (const auto cycle_count =
-                    readFirstValidSysfsUint(kCycleCountPaths, 0, kMaxPlausibleCycleCount)) {
-            applyBatteryCycleCount(health_info, static_cast<int32_t>(*cycle_count));
-        }
-
-        if (!health_info->chargerAcOnline && !health_info->chargerUsbOnline) {
-            return;
-        }
-
-        if (const auto input_suspend = readSysfsInt(kBatteryInputSuspendPath);
-            input_suspend && *input_suspend != 0) {
-            health_info->maxChargingVoltageMicrovolts = 0;
-            health_info->maxChargingCurrentMicroamps = 0;
-            return;
-        }
-
-        if (health_info->batteryStatus == BatteryStatus::DISCHARGING) {
-            return;
-        }
-
-        int64_t cp_ibus_total_ua = 0;
-        if (const auto master_ibus = readSysfsInt(kCpMasterIbusPath);
-            master_ibus && *master_ibus > 0) {
-            cp_ibus_total_ua +=
-                    normalizeCurrentToUa(*master_ibus, kIbusMaThreshold, kMaxValidCurrentUa);
-        }
-        if (const auto slave_ibus = readSysfsInt(kCpSlaveIbusPath); slave_ibus && *slave_ibus > 0) {
-            cp_ibus_total_ua +=
-                    normalizeCurrentToUa(*slave_ibus, kIbusMaThreshold, kMaxValidCurrentUa);
-        }
-        const int32_t cp_ibus_ua =
-                static_cast<int32_t>(std::min<int64_t>(cp_ibus_total_ua, kMaxValidCurrentUa));
-
-        int32_t pmic_ibus_ua = 0;
-        if (const auto usb_in_curr = readSysfsInt(kUsbInputCurrentNowPath);
-            usb_in_curr && *usb_in_curr > 0) {
-            pmic_ibus_ua = normalizeCurrentToUa(*usb_in_curr, kIbusMaThreshold, kMaxValidCurrentUa);
-        } else if (const auto usb_curr = readSysfsInt(kUsbCurrentNowPath);
-                   usb_curr && *usb_curr > 0) {
-            pmic_ibus_ua = normalizeCurrentToUa(*usb_curr, kIbusMaThreshold, kMaxValidCurrentUa);
-        }
-
-        const bool cp_active = (cp_ibus_ua > kCpActiveThresholdUa);
-        const int32_t live_ibus_ua = cp_active ? cp_ibus_ua : pmic_ibus_ua;
-
-        int32_t usb_vbus_uv = 0;
-        if (const auto usb_vbus = readSysfsInt(kUsbVoltageNowPath)) {
-            usb_vbus_uv = normalizeVoltageToUv(*usb_vbus, kMinValidVbusUv, kMaxValidVbusUv);
-        }
-        int32_t cp_vbus_uv = 0;
-        if (const auto cp_vbus = readSysfsInt(kCpMasterVbusPath)) {
-            cp_vbus_uv = normalizeVoltageToUv(*cp_vbus, kMinValidVbusUv, kMaxValidVbusUv);
-        }
-        int32_t vbus_uv = 0;
-        if (cp_active && cp_vbus_uv > 0) {
-            vbus_uv = cp_vbus_uv;
-        } else if (usb_vbus_uv > 0) {
-            vbus_uv = usb_vbus_uv;
-        } else if (cp_vbus_uv > 0) {
-            vbus_uv = cp_vbus_uv;
-        }
-
-        int32_t bat_chg_ua = 0;
-        if (const auto bat_curr = readSysfsInt(kBatteryCurrentNowPath);
-            bat_curr && *bat_curr < 0 && *bat_curr > std::numeric_limits<int32_t>::min()) {
-            bat_chg_ua = std::min(-(*bat_curr), kMaxValidCurrentUa);
-        }
-        int32_t bat_v_uv = 0;
-        if (const auto bat_v = readSysfsInt(kBatteryVoltageNowPath)) {
-            bat_v_uv = normalizeVoltageToUv(*bat_v, kMinValidBatUv, kMaxValidBatUv);
-        }
-        if (bat_v_uv == 0 && health_info->batteryVoltageMillivolts >= kMinValidBatMv &&
-            health_info->batteryVoltageMillivolts <= kMaxValidBatMv) {
-            bat_v_uv = health_info->batteryVoltageMillivolts * static_cast<int32_t>(kMicroPerMilli);
-        }
-
-        const int64_t p_in_uw = computePowerUw(vbus_uv, live_ibus_ua);
-        const int64_t p_bat_uw = computePowerUw(bat_v_uv, bat_chg_ua);
-
-        int32_t live_v_uv = 0;
-        int32_t live_i_ua = 0;
-        int64_t live_p_uw = 0;
-        if (p_in_uw >= p_bat_uw && p_in_uw > 0) {
-            live_v_uv = vbus_uv;
-            live_i_ua = live_ibus_ua;
-            live_p_uw = p_in_uw;
-        } else if (p_bat_uw > 0) {
-            if (vbus_uv >= kMinNominalVbusUv) {
-                live_v_uv = vbus_uv;
-                live_i_ua = clampCurrentUa((p_bat_uw * kMicroPerUnit) / vbus_uv);
-            } else {
-                live_v_uv = bat_v_uv;
-                live_i_ua = bat_chg_ua;
-            }
-            live_p_uw = p_bat_uw;
-        }
-
-        int32_t apdo_max_w = 0;
-        if (const auto apdo = readSysfsUint(kUsbApdoMaxPath);
-            apdo && *apdo > 0 && *apdo <= kMaxApdoWatts) {
-            apdo_max_w = static_cast<int32_t>(*apdo);
-        }
-        uint32_t qc_type = 0;
-        if (const auto qc = readSysfsUint(kUsbQuickChargeTypePath); qc && *qc > 0) {
-            qc_type = *qc;
-        }
-        const std::string real_type = readSysfsString(kUsbRealTypePath).value_or(std::string{});
-
-        const bool is_fast_adapter = (apdo_max_w > 0) || (qc_type >= 1) ||
-                                     (real_type == "USB_PD") || (real_type == "HVCHG") ||
-                                     real_type.starts_with("USB_HVDCP");
-
-        int32_t cap_v_uv = (vbus_uv >= kMinNominalVbusUv) ? vbus_uv : kDefaultVbusUv;
-        int32_t cap_i_ua = kDefaultUsbCurrentUa;
-
-        if (apdo_max_w > 0) {
-            cap_v_uv = (vbus_uv >= kFastChargeVbusThresholdUv)
-                               ? vbus_uv
-                               : ((apdo_max_w >= kHighVoltageApdoThresholdW) ? kHighPowerFastVbusUv
-                                                                             : kDefaultFastVbusUv);
-            cap_i_ua = currentFromWattsAndUv(apdo_max_w, cap_v_uv);
-        } else if (qc_type >= 2) {
-            cap_v_uv = (vbus_uv >= kFastChargeVbusThresholdUv) ? vbus_uv : kDefaultFastVbusUv;
-            cap_i_ua = currentFromWattsAndUv(kQcHighWatts, cap_v_uv);
-        } else if (is_fast_adapter) {
-            cap_v_uv = (vbus_uv >= kFastChargeVbusThresholdUv) ? vbus_uv : kDefaultFastVbusUv;
-            cap_i_ua = currentFromWattsAndUv(kFastAdapterDefaultWatts, cap_v_uv);
-        } else if (real_type == "DCP" || real_type == "CDP" || health_info->chargerAcOnline) {
-            cap_i_ua = kAcChargerCurrentUa;
-        } else if (real_type == "USB_FLOAT") {
-            cap_i_ua = kFloatChargerCurrentUa;
-        }
-
-        const int64_t cap_p_uw = computePowerUw(cap_v_uv, cap_i_ua);
-        if (health_info->batteryStatus == BatteryStatus::CHARGING && live_v_uv > 0 &&
-            live_i_ua > 0 && live_p_uw > cap_p_uw) {
-            health_info->maxChargingVoltageMicrovolts = live_v_uv;
-            health_info->maxChargingCurrentMicroamps = clampCurrentUa(live_i_ua);
-        } else {
-            health_info->maxChargingVoltageMicrovolts = cap_v_uv;
-            health_info->maxChargingCurrentMicroamps = clampCurrentUa(cap_i_ua);
-        }
+        normalizeHealthMetrics(health_info);
+        updateChargingCapabilities(health_info);
     }
 };
 
