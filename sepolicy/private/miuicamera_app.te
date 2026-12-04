@@ -1,0 +1,25 @@
+typeattribute miuicamera_app coredomain;
+
+app_domain(miuicamera_app)
+net_domain(miuicamera_app)
+
+allow miuicamera_app {
+    activity_service
+    activity_task_service
+    app_api_service
+    audioserver_service
+    cameraserver_service
+    gpu_service
+    mediaextractor_service
+    mediametrics_service
+    mediaserver_service
+    surfaceflinger_service
+    system_api_service
+}:service_manager find;
+
+binder_call(miuicamera_app, gpuservice)
+
+allow miuicamera_app privapp_data_file:lnk_file create_file_perms;
+allow miuicamera_app { proc_pressure_cpu proc_pressure_io proc_pressure_mem }:file r_file_perms;
+
+dontaudit miuicamera_app radio_service:service_manager find;

@@ -12,4 +12,3 @@ vendor_public_prop(vendor_payment_security_prop)
 
 # Panel identity, published by init.panel_info.sh
 vendor_public_prop(vendor_panel_prop)
-
