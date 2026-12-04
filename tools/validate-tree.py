@@ -154,10 +154,12 @@ FACTORY_PARTITIONS = frozenset(
         "persist",
         "nvcfg",
         "nvdata",
+        "nvram",
         "protect_f",
         "protect_s",
         "protect1",
         "protect2",
+        "proinfo",
         "md_sec",
     }
 )
@@ -807,15 +809,11 @@ class TreeValidator:
                 if not re.search(rf"(?<![A-Za-z0-9_.-]){re.escape(pkg)}(?![A-Za-z0-9_.-])", dev_joined):
                     self.err("ota", self.rel(dev_mk), f"Missing required OTA/ramdisk package {pkg!r}")
 
-        fstab_candidates = [
-            self.root / "init/fstab.mt6897",
-            self.root / "rootdir/etc/fstab.mt6897",
-            self.root / "init/fstab.enableswap",
-            self.root / "rootdir/etc/fstab.enableswap",
-        ]
+        fstab_candidates: list[Path] = []
+        for fstab_dir in (self.root / "init", self.root / "rootdir/etc"):
+            if fstab_dir.is_dir():
+                fstab_candidates.extend(sorted(p for p in fstab_dir.glob("fstab.*") if p.is_file()))
         for fpath in fstab_candidates:
-            if not fpath.exists():
-                continue
             for lineno, raw in enumerate(self.read_text(fpath).splitlines(), 1):
                 line = raw.strip()
                 if not line or line.startswith("#"):
@@ -824,18 +822,17 @@ class TreeValidator:
                 if len(cols) != 5:
                     self.err("fstab", f"{self.rel(fpath)}:{lineno}", f"Expected 5 columns, got {len(cols)}")
                     continue
-                if fpath.name == "fstab.mt6897":
-                    src_name = Path(cols[0]).name
-                    mnt_name = Path(cols[1]).name
-                    fs_mgr_flags = {f.split("=", 1)[0] for f in cols[4].split(",")}
-                    if (src_name in FACTORY_PARTITIONS or mnt_name in FACTORY_PARTITIONS) and (
-                        "formattable" in fs_mgr_flags
-                    ):
-                        self.err(
-                            "ota",
-                            f"{self.rel(fpath)}:{lineno}",
-                            f"Factory partition {cols[1]!r} ({cols[0]}) must NOT set 'formattable'",
-                        )
+                src_name = Path(cols[0]).name
+                mnt_name = Path(cols[1]).name
+                fs_mgr_flags = {f.split("=", 1)[0] for f in cols[4].split(",")}
+                if (src_name in FACTORY_PARTITIONS or mnt_name in FACTORY_PARTITIONS) and (
+                    "formattable" in fs_mgr_flags
+                ):
+                    self.err(
+                        "ota",
+                        f"{self.rel(fpath)}:{lineno}",
+                        f"Factory partition {cols[1]!r} ({cols[0]}) must NOT set 'formattable'",
+                    )
 
     def stage03_board_device(self) -> None:
         bc = self.root / "BoardConfig.mk"
