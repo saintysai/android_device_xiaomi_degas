@@ -3,8 +3,7 @@
      SPDX-FileCopyrightText: The LineageOS Project
      SPDX-License-Identifier: Apache-2.0
 -->
-<PreferenceScreen
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     android:title="@string/touch_tuning_title">
 
     <com.android.settingslib.widget.MainSwitchPreference
@@ -49,5 +48,4 @@
         android:key="touch_tuning_footer"
         android:title="@string/touch_tuning_footer"
         android:selectable="false" />
-
 </PreferenceScreen>

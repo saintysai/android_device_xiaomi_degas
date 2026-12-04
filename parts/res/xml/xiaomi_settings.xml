@@ -3,8 +3,7 @@
      SPDX-FileCopyrightText: The LineageOS Project
      SPDX-License-Identifier: Apache-2.0
 -->
-<PreferenceScreen
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     android:title="@string/xiaomi_settings_title">
 
     <PreferenceCategory
@@ -84,5 +83,4 @@
         android:key="xiaomi_settings_footer"
         android:title="@string/xiaomi_settings_footer"
         android:selectable="false" />
-
 </PreferenceScreen>
