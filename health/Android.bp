@@ -1,0 +1,41 @@
+//
+// SPDX-FileCopyrightText: The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+cc_defaults {
+    name: "android.hardware.health-service.degas-defaults",
+    defaults: [
+        "libhealth_aidl_impl_user",
+        "libhealth_aidl_charger_defaults",
+    ],
+    relative_install_path: "hw",
+    vintf_fragments: ["android.hardware.health-service.degas.xml"],
+    srcs: [
+        "Health.cpp",
+    ],
+    static_libs: [
+        "libhealth_aidl_impl",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+cc_binary {
+    name: "android.hardware.health-service.degas",
+    defaults: ["android.hardware.health-service.degas-defaults"],
+    vendor: true,
+    init_rc: ["android.hardware.health-service.degas.rc"],
+    overrides: ["charger"],
+}
+
+cc_binary {
+    name: "android.hardware.health-service.degas-recovery",
+    defaults: ["android.hardware.health-service.degas-defaults"],
+    recovery: true,
+    init_rc: ["android.hardware.health-service.degas-recovery.rc"],
+    overrides: ["charger.recovery"],
+}
