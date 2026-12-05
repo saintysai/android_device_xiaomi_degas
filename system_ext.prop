@@ -35,3 +35,5 @@ ro.miui.notch=1
 ro.product.marketname=Xiaomi 14T
 
 ro.product.camera.livephoto.support=3
+
+debug.graphics.game_default_frame_rate.disabled=true
