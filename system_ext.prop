@@ -37,3 +37,5 @@ ro.product.marketname=Xiaomi 14T
 
 # Camera (stock OS3.0.306.0.WNEEUXM; must live on system_ext so init sets exported_system_prop)
 ro.product.camera.livephoto.support=3
+
+debug.graphics.game_default_frame_rate.disabled=true
