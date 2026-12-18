@@ -1,0 +1,80 @@
+diff --git a/libs/hwui/Properties.cpp b/libs/hwui/Properties.cpp
+index 9cd7871..8126c36 100644
+--- a/libs/hwui/Properties.cpp
++++ b/libs/hwui/Properties.cpp
+@@ -16,6 +16,7 @@
+ 
+ #include "Properties.h"
+ 
++#include <android-base/file.h>
+ #include <android-base/properties.h>
+ #include <com_android_graphics_hwui_flags.h>
+ #include <cutils/compiler.h>
+@@ -213,13 +214,65 @@ ProfileType Properties::getProfileType() {
+     return sProfileType;
+ }
+ 
++static bool matchesPackageEntry(const std::string& proc, const std::string& entry) {
++    if (entry.empty()) {
++        return false;
++    }
++    if (proc == entry) {
++        return true;
++    }
++    return proc.size() > entry.size() &&
++            proc.compare(0, entry.size(), entry) == 0 &&
++            proc[entry.size()] == ':';
++}
++
++static bool shouldForceSkiaGLForProcess() {
++    std::string cmdline;
++    if (!base::ReadFileToString("/proc/self/cmdline", &cmdline) || cmdline.empty()) {
++        return false;
++    }
++    size_t nul = cmdline.find('\0');
++    if (nul != std::string::npos) {
++        cmdline.resize(nul);
++    }
++    if (cmdline.empty()) {
++        return false;
++    }
++    if (matchesPackageEntry(cmdline, "com.rockstargames.gtasa")) {
++        return true;
++    }
++    std::string extra = base::GetProperty("debug.hwui.skiagl_packages", "");
++    size_t start = 0;
++    while (start < extra.size()) {
++        size_t comma = extra.find(',', start);
++        std::string item = (comma == std::string::npos)
++                ? extra.substr(start)
++                : extra.substr(start, comma - start);
++        if (matchesPackageEntry(cmdline, item)) {
++            return true;
++        }
++        if (comma == std::string::npos) {
++            break;
++        }
++        start = comma + 1;
++    }
++    return false;
++}
++
+ RenderPipelineType Properties::peekRenderPipelineType() {
+     // If sRenderPipelineType has been locked, just return the locked type immediately.
+     if (sRenderPipelineType != RenderPipelineType::NotInitialized) {
+         return sRenderPipelineType;
+     }
+-    bool useVulkan = use_vulkan().value_or(false);
+-    std::string rendererProperty = base::GetProperty(PROPERTY_RENDERER, useVulkan ? "skiavk" : "skiagl");
++    std::string rendererProperty = base::GetProperty(PROPERTY_RENDERER, "");
++    if (rendererProperty.empty()) {
++        bool useVulkan = use_vulkan().value_or(false);
++        if (useVulkan && shouldForceSkiaGLForProcess()) {
++            ALOGI("HWUI: forcing SkiaGL fallback for Vulkan-incompatible process");
++            return RenderPipelineType::SkiaGL;
++        }
++        rendererProperty = useVulkan ? "skiavk" : "skiagl";
++    }
+     if (rendererProperty == "skiavk") {
+         return RenderPipelineType::SkiaVulkan;
+     }

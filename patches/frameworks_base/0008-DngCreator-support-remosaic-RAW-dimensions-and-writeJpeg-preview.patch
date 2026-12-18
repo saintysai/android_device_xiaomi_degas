@@ -1,0 +1,236 @@
+diff --git a/core/java/android/hardware/camera2/DngCreator.java b/core/java/android/hardware/camera2/DngCreator.java
+index 1ae2fe1..48d6a72 100644
+--- a/core/java/android/hardware/camera2/DngCreator.java
++++ b/core/java/android/hardware/camera2/DngCreator.java
+@@ -19,6 +19,7 @@ package android.hardware.camera2;
+ import android.annotation.IntRange;
+ import android.annotation.NonNull;
+ import android.graphics.Bitmap;
++import android.graphics.BitmapFactory;
+ import android.graphics.Color;
+ import android.graphics.ImageFormat;
+ import android.hardware.camera2.impl.CameraMetadataNative;
+@@ -245,6 +246,70 @@ public final class DngCreator implements AutoCloseable {
+         return this;
+     }
+ 
++    /**
++     * Set the thumbnail image from a JPEG-encoded buffer (Xiaomi MiuiCamera compatibility).
++     *
++     * @hide
++     */
++    @NonNull
++    public DngCreator writeJpeg(int width, int height, ByteBuffer jpegBuffer) {
++        if (jpegBuffer == null || jpegBuffer.remaining() <= 0) {
++            return this;
++        }
++        try {
++            ByteBuffer dup = jpegBuffer.duplicate();
++            byte[] jpegBytes = new byte[dup.remaining()];
++            dup.get(jpegBytes);
++
++            BitmapFactory.Options boundsOpts = new BitmapFactory.Options();
++            boundsOpts.inJustDecodeBounds = true;
++            BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.length, boundsOpts);
++            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) {
++                return this;
++            }
++
++            int sampleSize = 1;
++            int maxDim = Math.max(boundsOpts.outWidth, boundsOpts.outHeight);
++            while ((maxDim / sampleSize) > MAX_THUMBNAIL_DIMENSION * 2) {
++                sampleSize <<= 1;
++            }
++
++            BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
++            decodeOpts.inSampleSize = sampleSize;
++            Bitmap decoded = BitmapFactory.decodeByteArray(
++                    jpegBytes, 0, jpegBytes.length, decodeOpts);
++            if (decoded == null) {
++                return this;
++            }
++            try {
++                int dw = decoded.getWidth();
++                int dh = decoded.getHeight();
++                if (dw > MAX_THUMBNAIL_DIMENSION || dh > MAX_THUMBNAIL_DIMENSION) {
++                    float scale = Math.min(
++                            (float) MAX_THUMBNAIL_DIMENSION / dw,
++                            (float) MAX_THUMBNAIL_DIMENSION / dh);
++                    int tw = Math.max(1, Math.round(dw * scale));
++                    int th = Math.max(1, Math.round(dh * scale));
++                    Bitmap scaled = Bitmap.createScaledBitmap(decoded, tw, th, true);
++                    try {
++                        setThumbnail(scaled);
++                    } finally {
++                        if (scaled != decoded) {
++                            scaled.recycle();
++                        }
++                    }
++                } else {
++                    setThumbnail(decoded);
++                }
++            } finally {
++                decoded.recycle();
++            }
++        } catch (Exception e) {
++            Log.w(TAG, "writeJpeg: failed to set JPEG thumbnail", e);
++        }
++        return this;
++    }
++
+     /**
+      * Set image location metadata.
+      *
+diff --git a/core/jni/android_hardware_camera2_DngCreator.cpp b/core/jni/android_hardware_camera2_DngCreator.cpp
+index 3c62c08..a15c019 100644
+--- a/core/jni/android_hardware_camera2_DngCreator.cpp
++++ b/core/jni/android_hardware_camera2_DngCreator.cpp
+@@ -847,13 +847,18 @@ static bool isMaximumResolutionModeImage(const CameraMetadata& characteristics,
+  * will always be the pre-correction active area rectangle), and set this.
+  */
+ static status_t calculateAndSetCrop(JNIEnv* env, const CameraMetadata& characteristics,
+-                                    sp<TiffWriter> writer, bool maximumResolutionMode) {
+-    camera_metadata_ro_entry entry = characteristics.find(
+-            getAppropriateModeTag(ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE,
+-                                  maximumResolutionMode));
+-    BAIL_IF_EMPTY_RET_STATUS(entry, env, TAG_IMAGEWIDTH, writer);
+-    uint32_t width = static_cast<uint32_t>(entry.data.i32[2]);
+-    uint32_t height = static_cast<uint32_t>(entry.data.i32[3]);
++                                    sp<TiffWriter> writer, bool maximumResolutionMode,
++                                    uint32_t overrideWidth = 0, uint32_t overrideHeight = 0) {
++    uint32_t width = overrideWidth;
++    uint32_t height = overrideHeight;
++    if (width == 0 || height == 0) {
++        camera_metadata_ro_entry entry = characteristics.find(
++                getAppropriateModeTag(ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE,
++                                      maximumResolutionMode));
++        BAIL_IF_EMPTY_RET_STATUS(entry, env, TAG_IMAGEWIDTH, writer);
++        width = static_cast<uint32_t>(entry.data.i32[2]);
++        height = static_cast<uint32_t>(entry.data.i32[3]);
++    }
+ 
+     const uint32_t margin = 8; // Default margin recommended by Adobe for interpolation.
+ 
+@@ -910,8 +915,11 @@ static bool validateDngHeader(JNIEnv* env, sp<TiffWriter> writer,
+ 
+     bool matchesPixelArray = (pWidth == width && pHeight == height);
+     bool matchesPreCorrectionArray = (cWidth == width && cHeight == height);
++    bool matchesRemosaicArray =
++            (pWidth > 0 && pHeight > 0 && width == pWidth * 2 && height == pHeight * 2) ||
++            (cWidth > 0 && cHeight > 0 && width == cWidth * 2 && height == cHeight * 2);
+ 
+-    if (!(matchesPixelArray || matchesPreCorrectionArray)) {
++    if (!(matchesPixelArray || matchesPreCorrectionArray || matchesRemosaicArray)) {
+         jniThrowExceptionFmt(env, "java/lang/IllegalArgumentException", \
+                         "Image dimensions (w=%d,h=%d) are invalid, must match either the pixel "
+                         "array size (w=%d, h=%d) or the pre-correction array size (w=%d, h=%d)",
+@@ -1300,6 +1308,7 @@ static sp<TiffWriter> DngCreator_setup(JNIEnv* env, jobject thiz, uint32_t image
+     uint32_t preHeight = 0;
+     uint8_t colorFilter = 0;
+     bool isBayer = true;
++    bool isRemosaic = false;
+     bool isMaximumResolutionMode =
+             isMaximumResolutionModeImage(characteristics, imageWidth, imageHeight, writer, env);
+     {
+@@ -1323,10 +1332,21 @@ static sp<TiffWriter> DngCreator_setup(JNIEnv* env, jobject thiz, uint32_t image
+ 
+         if (!((imageWidth == preWidth && imageHeight == preHeight) ||
+                 (imageWidth == pixWidth && imageHeight == pixHeight))) {
+-            jniThrowException(env, "java/lang/AssertionError",
+-                              "Height and width of image buffer did not match height and width of"
+-                              " either the preCorrectionActiveArraySize or the pixelArraySize.");
+-            return nullptr;
++            if ((preWidth > 0 && preHeight > 0 &&
++                    imageWidth == preWidth * 2 && imageHeight == preHeight * 2) ||
++                    (pixWidth > 0 && pixHeight > 0 &&
++                    imageWidth == pixWidth * 2 && imageHeight == pixHeight * 2)) {
++                isRemosaic = true;
++                preXMin = 0;
++                preYMin = 0;
++                preWidth = imageWidth;
++                preHeight = imageHeight;
++            } else {
++                jniThrowException(env, "java/lang/AssertionError",
++                                  "Height and width of image buffer did not match height and width of"
++                                  " either the preCorrectionActiveArraySize or the pixelArraySize.");
++                return nullptr;
++            }
+         }
+ 
+         camera_metadata_entry colorFilterEntry =
+@@ -1845,17 +1865,25 @@ static sp<TiffWriter> DngCreator_setup(JNIEnv* env, jobject thiz, uint32_t image
+ 
+     {
+         // Set dimensions
+-        if (calculateAndSetCrop(env, characteristics, writer, isMaximumResolutionMode) != OK) {
++        if (calculateAndSetCrop(env, characteristics, writer, isMaximumResolutionMode,
++                                isRemosaic ? imageWidth : 0,
++                                isRemosaic ? imageHeight : 0) != OK) {
+             return nullptr;
+         }
+-        camera_metadata_entry entry = characteristics.find(
+-                getAppropriateModeTag(ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE,
+-                                      isMaximumResolutionMode));
+-        BAIL_IF_EMPTY_RET_NULL_SP(entry, env, TAG_ACTIVEAREA, writer);
+-        uint32_t xmin = static_cast<uint32_t>(entry.data.i32[0]);
+-        uint32_t ymin = static_cast<uint32_t>(entry.data.i32[1]);
+-        uint32_t width = static_cast<uint32_t>(entry.data.i32[2]);
+-        uint32_t height = static_cast<uint32_t>(entry.data.i32[3]);
++        uint32_t xmin = 0;
++        uint32_t ymin = 0;
++        uint32_t width = imageWidth;
++        uint32_t height = imageHeight;
++        if (!isRemosaic) {
++            camera_metadata_entry entry = characteristics.find(
++                    getAppropriateModeTag(ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE,
++                                          isMaximumResolutionMode));
++            BAIL_IF_EMPTY_RET_NULL_SP(entry, env, TAG_ACTIVEAREA, writer);
++            xmin = static_cast<uint32_t>(entry.data.i32[0]);
++            ymin = static_cast<uint32_t>(entry.data.i32[1]);
++            width = static_cast<uint32_t>(entry.data.i32[2]);
++            height = static_cast<uint32_t>(entry.data.i32[3]);
++        }
+ 
+         // If we only have a buffer containing the pre-correction rectangle, ignore the offset
+         // relative to the pixel array.
+@@ -1947,14 +1975,20 @@ static sp<TiffWriter> DngCreator_setup(JNIEnv* env, jobject thiz, uint32_t image
+ 
+         camera_metadata_entry entry2 = results.find(ANDROID_STATISTICS_LENS_SHADING_MAP);
+ 
+-        camera_metadata_entry entry = characteristics.find(
+-                getAppropriateModeTag(ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE,
+-                                      isMaximumResolutionMode));
+-        BAIL_IF_EMPTY_RET_NULL_SP(entry, env, TAG_IMAGEWIDTH, writer);
+-        uint32_t xmin = static_cast<uint32_t>(entry.data.i32[0]);
+-        uint32_t ymin = static_cast<uint32_t>(entry.data.i32[1]);
+-        uint32_t width = static_cast<uint32_t>(entry.data.i32[2]);
+-        uint32_t height = static_cast<uint32_t>(entry.data.i32[3]);
++        uint32_t xmin = 0;
++        uint32_t ymin = 0;
++        uint32_t width = imageWidth;
++        uint32_t height = imageHeight;
++        if (!isRemosaic) {
++            camera_metadata_entry entry = characteristics.find(
++                    getAppropriateModeTag(ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE,
++                                          isMaximumResolutionMode));
++            BAIL_IF_EMPTY_RET_NULL_SP(entry, env, TAG_IMAGEWIDTH, writer);
++            xmin = static_cast<uint32_t>(entry.data.i32[0]);
++            ymin = static_cast<uint32_t>(entry.data.i32[1]);
++            width = static_cast<uint32_t>(entry.data.i32[2]);
++            height = static_cast<uint32_t>(entry.data.i32[3]);
++        }
+         if (entry2.count > 0 && entry2.count == lsmWidth * lsmHeight * 4) {
+             // GainMap rectangle is relative to the active area origin.
+             err = builder.addGainMapsForMetadata(lsmWidth,
+@@ -2055,6 +2089,11 @@ static sp<TiffWriter> DngCreator_setup(JNIEnv* env, jobject thiz, uint32_t image
+             // Assuming f_x = f_y, or at least close enough.
+             // Also assuming s = 0, or at least close enough.
+             float f = entry4.data.f[/*f_x*/0];
++            if (isRemosaic) {
++                cx *= 2.f;
++                cy *= 2.f;
++                f *= 2.f;
++            }
+ 
+             camera_metadata_entry entry3 =
+                     results.find(ANDROID_LENS_DISTORTION);

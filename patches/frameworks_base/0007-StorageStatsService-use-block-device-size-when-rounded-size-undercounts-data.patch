@@ -1,0 +1,37 @@
+diff --git a/services/usage/java/com/android/server/usage/StorageStatsService.java b/services/usage/java/com/android/server/usage/StorageStatsService.java
+index 17e8d94..334423d 100644
+--- a/services/usage/java/com/android/server/usage/StorageStatsService.java
++++ b/services/usage/java/com/android/server/usage/StorageStatsService.java
+@@ -266,22 +266,26 @@ public class StorageStatsService extends IStorageStatsManager.Stub {
+ 
+         if (volumeUuid == StorageManager.UUID_PRIVATE_INTERNAL) {
+             // As a safety measure, use the original implementation for the devices
+-            // with storage size <= 512GB to prevent any potential regressions
++            // with storage size <= 512GB to prevent any potential regressions, unless
++            // userdata itself exceeds the decimal rounded value (e.g. UFS storage extension).
+             final long roundedUserspaceBytes = mStorage.getPrimaryStorageSize();
+-            if (roundedUserspaceBytes <= DataUnit.GIGABYTES.toBytes(512)) {
++            final long dataTotalBytes = Environment.getDataDirectory().getTotalSpace();
++            if (roundedUserspaceBytes <= DataUnit.GIGABYTES.toBytes(512)
++                    && roundedUserspaceBytes > dataTotalBytes) {
+                 return roundedUserspaceBytes;
+             }
+ 
+-            // Since 1TB devices can actually have either 1000GB or 1024GB,
+-            // get the block device size and do just a small rounding if any at all
++            // Since 1TB devices or UFS-extended devices can exceed the decimal rounded value,
++            // get the block device size and do just a small rounding if any at all.
+             final long totalBytes = mStorage.getInternalStorageBlockDeviceSize();
+             final long totalBytesRounded = FileUtils.roundStorageSize(totalBytes);
+             // If the storage size is 997GB-999GB, round it to a 1000GB to show
+             // 1TB in UI instead of 0.99TB. Same for 2TB, 4TB, 8TB etc.
+-            if (totalBytesRounded - totalBytes <= DataUnit.GIGABYTES.toBytes(3)) {
++            if (totalBytesRounded >= totalBytes
++                    && totalBytesRounded - totalBytes <= DataUnit.GIGABYTES.toBytes(3)) {
+                 return totalBytesRounded;
+             } else {
+-                return totalBytes;
++                return Math.max(totalBytes, dataTotalBytes);
+             }
+         } else {
+             final VolumeInfo vol = mStorage.findVolumeByUuid(volumeUuid);
