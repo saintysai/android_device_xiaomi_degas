@@ -465,8 +465,7 @@ TARGET_EXCLUDES_AUDIOFX := true
 $(call inherit-product, packages/apps/ViPER4AndroidFX/config.mk)
 endif
 
-DEGAS_DOLBY_VISION ?= false
-DEGAS_DOLBY_VISION_ABI_REVIEWED ?= false
+DEGAS_DOLBY_VISION ?= true
 ifneq ($(wildcard vendor/xiaomi/degas-dolby/codec/codec.mk),)
 $(call inherit-product, vendor/xiaomi/degas-dolby/codec/codec.mk)
 ifeq ($(DEGAS_DOLBY_VISION),true)
