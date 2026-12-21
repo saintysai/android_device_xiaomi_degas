@@ -372,6 +372,7 @@ PRODUCT_PACKAGES += \
     android.hardware.sensor.stepdetector.prebuilt.xml
 
 # Shipping API level
+BOARD_SHIPPING_API_LEVEL := 34
 PRODUCT_SHIPPING_API_LEVEL := 34
 
 # Soong namespaces
