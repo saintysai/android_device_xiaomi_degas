@@ -1,0 +1,12 @@
+diff --git a/aidl/fingerprint/Session.cpp b/aidl/fingerprint/Session.cpp
+index b935731..7b21d46 100644
+--- a/aidl/fingerprint/Session.cpp
++++ b/aidl/fingerprint/Session.cpp
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+
++#include <functional>
+ #include <thread>
+
+ #include "Legacy2Aidl.h"
