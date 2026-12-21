@@ -33,4 +33,6 @@ ro.product.marketname=Xiaomi 14T
 # Camera
 ro.product.camera.livephoto.support=3
 
+camera.debug.safe.check.disable=true
+
 debug.graphics.game_default_frame_rate.disabled=true
