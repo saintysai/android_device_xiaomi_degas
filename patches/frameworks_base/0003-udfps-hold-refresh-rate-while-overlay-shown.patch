@@ -1,24 +1,51 @@
---- a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsController.java
-+++ b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsController.java
-@@ -195,6 +195,8 @@
-     @NonNull private final MSDLPlayer mMsdlPlayer;
-     private final Lazy<SceneInteractor> mSceneInteractorLazy;
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 9bd83f277..6cf524c3a 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -3650,6 +3650,8 @@
+     <!-- When true, udfps vote is ignored. This feature is disabled by default. -->
+     <bool name="config_ignoreUdfpsVote">false</bool>
+ 
++    <integer name="config_udfpsRefreshRate">0</integer>
++
+     <!-- Controls if local secondary displays should be private or not. Value specified in the array
+          represents physical port address of each display and display in this list will be marked
+          as private.
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index 3eb56bc1a..40168dfdc 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -472,6 +472,7 @@
+   <java-symbol type="bool" name="config_allowPresentationOnInternalDisplay" />
+   <java-symbol type="bool" name="config_enableSelfKillRecoveryBetweenInternalDisplays" />
+   <java-symbol type="bool" name="config_ignoreUdfpsVote" />
++  <java-symbol type="integer" name="config_udfpsRefreshRate" />
+   <java-symbol type="bool" name="config_enableProximityService" />
+   <java-symbol type="bool" name="config_enableVirtualDeviceManager" />
+   <java-symbol type="array" name="config_localPrivateDisplayPorts" />
+diff --git a/packages/SystemUI/pods/auth/biometrics/fingerprint/udfps/src/main/controller/PhoneUdfpsController.java b/packages/SystemUI/pods/auth/biometrics/fingerprint/udfps/src/main/controller/PhoneUdfpsController.java
+index 04fd32609..e258770bf 100644
+--- a/packages/SystemUI/pods/auth/biometrics/fingerprint/udfps/src/main/controller/PhoneUdfpsController.java
++++ b/packages/SystemUI/pods/auth/biometrics/fingerprint/udfps/src/main/controller/PhoneUdfpsController.java
+@@ -238,6 +238,8 @@ public class PhoneUdfpsController implements UdfpsController {
+     private final Handler mUdfpsUiHandler;
+     @NonNull private final Handler mMainHandler;
      private final boolean mIgnoreRefreshRate;
 +    private final boolean mHoldRefreshRateWhileShown;
 +    @Nullable private UdfpsDisplayModeProvider mHeldDisplayMode;
      private final KeyguardTransitionInteractor mKeyguardTransitionInteractor;
  
      // Currently the UdfpsController supports a single UDFPS sensor. If devices have multiple
-@@ -738,6 +740,8 @@
+@@ -766,6 +768,8 @@ public class PhoneUdfpsController implements UdfpsController {
          mUserActivityNotifier = userActivityNotifier;
          mIgnoreRefreshRate = mContext.getResources()
-                     .getBoolean(R.bool.config_ignoreUdfpsVote);
+                 .getBoolean(R.bool.config_ignoreUdfpsVote);
 +        mHoldRefreshRateWhileShown = !mIgnoreRefreshRate && mContext.getResources()
-+                    .getInteger(R.integer.config_udfpsRefreshRate) > 0;
++                .getInteger(R.integer.config_udfpsRefreshRate) > 0;
          // The fingerprint manager is queried for UDFPS before this class is constructed, so the
          // fingerprint manager should never be null.
          mFingerprintManager = checkNotNull(fingerprintManager);
-@@ -872,6 +876,10 @@
+@@ -926,6 +930,10 @@ public class PhoneUdfpsController implements UdfpsController {
              mOnFingerDown = false;
              mAttemptedToDismissKeyguard = false;
              mOrientationListener.enable();
@@ -26,12 +53,12 @@
 +                mHeldDisplayMode = mUdfpsDisplayMode;
 +                mHeldDisplayMode.enable(() -> { });
 +            }
-             if (mFingerprintManager != null) {
-                 mFingerprintManager.onUdfpsUiEvent(FingerprintManager.UDFPS_UI_OVERLAY_SHOWN,
-                         overlay.getRequestId(), mSensorProps.sensorId);
-@@ -891,6 +899,10 @@
-                 onFingerUp(mOverlay.getRequestId(), oldView);
-             }
+             if (!Flags.udfpsDedicatedWindowThread()) {
+                 // When the flag is disabled, the view addition is
+                 // synchronous so we send it here.
+@@ -947,6 +955,10 @@ public class PhoneUdfpsController implements UdfpsController {
+             // Reset the controller back to its starting state.
+             onFingerUp(mOverlay.getRequestId());
              final boolean removed = mOverlay.hide();
 +            if (mHeldDisplayMode != null) {
 +                mHeldDisplayMode.disable(() -> { });
@@ -40,7 +67,7 @@
              mKeyguardViewManager.hideAlternateBouncer(
                      /* updateScrim */ true,
                      /* clearDismissAction */ false
-@@ -1117,7 +1129,7 @@
+@@ -1176,7 +1188,7 @@ public class PhoneUdfpsController implements UdfpsController {
  
          final View view = mOverlay.getTouchOverlay();
          if (isOptical() && view instanceof UdfpsTouchOverlay udfpsView) {
@@ -49,9 +76,11 @@
                  dispatchOnUiReady(requestId);
              } else {
                  udfpsView.configureDisplay(() -> dispatchOnUiReady(requestId));
+diff --git a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
+index 912b875a0..ef42d71c8 100644
 --- a/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
 +++ b/services/core/java/com/android/server/display/mode/DisplayModeDirector.java
-@@ -2922,12 +2922,29 @@
+@@ -3026,14 +3026,31 @@ public class DisplayModeDirector {
          private void updateVoteLocked(int displayId, boolean enabled, int votePriority) {
              final Vote vote;
              if (enabled) {
@@ -65,8 +94,8 @@
                  vote = null;
              }
              mVotesStorage.updateVote(displayId, votePriority, vote);
-+        }
-+
+         }
+ 
 +        @GuardedBy("mLock")
 +        private float getUdfpsRefreshRateLocked(int displayId) {
 +            final int configured = mContext.getResources()
@@ -80,27 +109,8 @@
 +                }
 +            }
 +            return DisplayModeDirector.this.getMaxRefreshRateLocked(displayId);
-         }
- 
-         @GuardedBy("mLock")
---- a/core/res/res/values/config.xml
-+++ b/core/res/res/values/config.xml
-@@ -3555,6 +3555,8 @@
-     <!-- When true, udfps vote is ignored. This feature is disabled by default. -->
-     <bool name="config_ignoreUdfpsVote">false</bool>
- 
-+    <integer name="config_udfpsRefreshRate">0</integer>
++        }
 +
-     <!-- Controls if local secondary displays should be private or not. Value specified in the array
-          represents physical port address of each display and display in this list will be marked
-          as private.
---- a/core/res/res/values/symbols.xml
-+++ b/core/res/res/values/symbols.xml
-@@ -458,6 +458,7 @@
-   <java-symbol type="bool" name="config_allowPresentationOnInternalDisplay" />
-   <java-symbol type="bool" name="config_enableSelfKillRecoveryBetweenInternalDisplays" />
-   <java-symbol type="bool" name="config_ignoreUdfpsVote" />
-+  <java-symbol type="integer" name="config_udfpsRefreshRate" />
-   <java-symbol type="bool" name="config_enableProximityService" />
-   <java-symbol type="bool" name="config_enableVirtualDeviceManager" />
-   <java-symbol type="array" name="config_localPrivateDisplayPorts" />
+         @GuardedBy("mLock")
+         void dumpLocked(PrintWriter pw) {
+             pw.println("  UdfpsObserver");
