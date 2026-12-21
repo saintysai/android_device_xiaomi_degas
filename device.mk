@@ -498,7 +498,7 @@ PRODUCT_PACKAGES += \
 endif
 
 # LMOFreeform
-ifneq ($(wildcard packages/apps/LMOFreeform/Android.bp),)
+ifneq ($(wildcard packages/apps/LMOFreeform/Android.bp packages/apps/LMOFreeform/app/src/main/Android.bp),)
 PRODUCT_PACKAGES += \
     LMOFreeform \
     LMOFreeformSidebar

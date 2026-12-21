@@ -166,7 +166,7 @@ VENDOR_SECURITY_PATCH := $(BOOT_SECURITY_PATCH)
 include device/mediatek/sepolicy_vndr/SEPolicy.mk
 SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/public
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/private
-ifneq ($(wildcard packages/apps/LMOFreeform/Android.bp),)
+ifneq ($(wildcard packages/apps/LMOFreeform/Android.bp packages/apps/LMOFreeform/app/src/main/Android.bp),)
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/lmofreeform
 endif
 BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
