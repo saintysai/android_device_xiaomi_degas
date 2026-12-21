@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -66,6 +67,11 @@ constexpr auto kFodOffReassertDelay = std::chrono::milliseconds(150);
 const disp_base kDisplayBasePrimary = {
         .flag = 0,
         .disp_id = MI_DISP_PRIMARY,
+};
+
+struct ExtCmd {
+    int32_t cmd;
+    int32_t param;
 };
 
 struct ParsedDispEvent {
@@ -149,7 +155,10 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
             mStopping = false;
             mEventThreadBroken = false;
             mFingerDown = false;
-            mFallbackNitSent = false;
+            mNitOnSent = false;
+            mNitOnByTimer = false;
+            mReassertNitOff = false;
+            mExtCmds.clear();
             mArmDeadline.reset();
             mWatchdogDeadline.reset();
             mReassertDeadline.reset();
@@ -163,6 +172,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
             PLOG(ERROR) << "failed to create display event wakeup fd";
         }
 
+        mExtCmdThread = std::thread(&XiaomiDegasUdfpsHandler::extCmdLoop, this);
         mTimerThread = std::thread(&XiaomiDegasUdfpsHandler::timerLoop, this);
         mEventThread = std::thread(&XiaomiDegasUdfpsHandler::eventLoop, this, mEventWakeupFd.get());
     }
@@ -173,7 +183,8 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
         std::lock_guard<std::mutex> lock(mStateMutex);
         const uint64_t generation = ++mFodGeneration;
         mFingerDown = true;
-        mFallbackNitSent = false;
+        mNitOnSent = false;
+        mNitOnByTimer = false;
         mReassertDeadline.reset();
 
         sendExtCmdLocked(COMMAND_FOD_PRESS_STATUS, PARAM_FOD_PRESSED);
@@ -181,12 +192,8 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
         setFodStatusLocked(true);
 
         const auto now = Clock::now();
-        if (mEventThreadBroken) {
-            mArmDeadline = now + kFodArmDelay;
-            mArmGen = generation;
-        } else {
-            mArmDeadline.reset();
-        }
+        mArmDeadline = now + kFodArmDelay;
+        mArmGen = generation;
 
         mWatchdogDeadline = now + kFodStuckWatchdog;
         mWatchdogGen = generation;
@@ -250,6 +257,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
             wakeupFd = mEventWakeupFd.get();
         }
         mStateCv.notify_all();
+        mExtCmdCv.notify_all();
         signalEventFd(wakeupFd);
 
         if (mTimerThread.joinable()) {
@@ -258,13 +266,16 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
         if (mEventThread.joinable()) {
             mEventThread.join();
         }
+        if (mExtCmdThread.joinable()) {
+            mExtCmdThread.join();
+        }
         mEventWakeupFd.reset();
     }
 
     void markEventThreadBroken() {
         std::lock_guard<std::mutex> lock(mStateMutex);
         mEventThreadBroken = true;
-        if (mFingerDown && !mFallbackNitSent && !mArmDeadline) {
+        if (mFingerDown && !mNitOnSent && !mArmDeadline) {
             mArmDeadline = Clock::now() + kFodArmDelay;
             mArmGen = mFodGeneration;
             mStateCv.notify_one();
@@ -363,7 +374,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
             }
             if (localHbmUiReady) {
                 mArmDeadline.reset();
-                mFallbackNitSent = true;
+                mNitOnSent = true;
             }
             sendExtCmdLocked(COMMAND_NIT, targetBrightness);
         }
@@ -398,8 +409,9 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
 
             if (mArmDeadline && *mArmDeadline <= now) {
                 mArmDeadline.reset();
-                if (mArmGen == mFodGeneration && mFingerDown && mEventThreadBroken) {
-                    mFallbackNitSent = true;
+                if (mArmGen == mFodGeneration && mFingerDown && !mNitOnSent) {
+                    mNitOnSent = true;
+                    mNitOnByTimer = true;
                     sendExtCmdLocked(COMMAND_NIT, TARGET_BRIGHTNESS_1000NIT);
                 }
             }
@@ -412,9 +424,10 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
                     mFingerDown = false;
                     ++mFodGeneration;
                     setLocalHbmLocked(LHBM_TARGET_BRIGHTNESS_OFF_FINGER_UP);
-                    if (mEventThreadBroken) {
+                    if (mEventThreadBroken || mNitOnByTimer) {
                         sendExtCmdLocked(COMMAND_NIT, TARGET_BRIGHTNESS_OFF);
                     }
+                    mNitOnByTimer = false;
                     sendExtCmdLocked(COMMAND_FOD_PRESS_STATUS, PARAM_FOD_RELEASED);
                 }
             }
@@ -423,7 +436,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
                 mReassertDeadline.reset();
                 if (mReassertGen == mFodGeneration && !mFingerDown) {
                     setLocalHbmLocked(LHBM_TARGET_BRIGHTNESS_OFF_FINGER_UP);
-                    if (mEventThreadBroken) {
+                    if (mReassertNitOff) {
                         sendExtCmdLocked(COMMAND_NIT, TARGET_BRIGHTNESS_OFF);
                     }
                 }
@@ -434,20 +447,23 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
     void handleFingerUpLocked() {
         const uint64_t generation = ++mFodGeneration;
         const bool wasDown = mFingerDown;
+        const bool nitOff = mEventThreadBroken || mNitOnByTimer;
         mFingerDown = false;
-        mFallbackNitSent = false;
+        mNitOnSent = false;
+        mNitOnByTimer = false;
         mArmDeadline.reset();
         mWatchdogDeadline.reset();
 
         sendExtCmdLocked(COMMAND_FOD_PRESS_STATUS, PARAM_FOD_RELEASED);
         setLocalHbmLocked(LHBM_TARGET_BRIGHTNESS_OFF_FINGER_UP);
-        if (mEventThreadBroken) {
+        if (nitOff) {
             sendExtCmdLocked(COMMAND_NIT, TARGET_BRIGHTNESS_OFF);
         }
 
         if (wasDown) {
             mReassertDeadline = Clock::now() + kFodOffReassertDelay;
             mReassertGen = generation;
+            mReassertNitOff = nitOff;
             mStateCv.notify_one();
         } else {
             mReassertDeadline.reset();
@@ -455,10 +471,26 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
     }
 
     void sendExtCmdLocked(int32_t cmd, int32_t param) {
-        if (mDevice == nullptr || mDevice->extCmd == nullptr) {
-            return;
+        mExtCmds.push_back({cmd, param});
+        mExtCmdCv.notify_one();
+    }
+
+    void extCmdLoop() {
+        std::unique_lock<std::mutex> lock(mStateMutex);
+        while (true) {
+            mExtCmdCv.wait(lock, [this]() { return mStopping || !mExtCmds.empty(); });
+            if (mStopping) {
+                return;
+            }
+            const ExtCmd next = mExtCmds.front();
+            mExtCmds.pop_front();
+            fingerprint_device_t* device = mDevice;
+            lock.unlock();
+            if (device != nullptr && device->extCmd != nullptr) {
+                device->extCmd(device, next.cmd, next.param);
+            }
+            lock.lock();
         }
-        mDevice->extCmd(mDevice, cmd, param);
     }
 
     bool ensureDispFdLocked() {
@@ -523,6 +555,8 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
 
     std::mutex mStateMutex;
     std::condition_variable mStateCv;
+    std::condition_variable mExtCmdCv;
+    std::deque<ExtCmd> mExtCmds;
     fingerprint_device_t* mDevice{nullptr};
     android::base::unique_fd touch_fd_;
     android::base::unique_fd disp_fd_;
@@ -531,7 +565,9 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
     bool mStopping{false};
     bool mEventThreadBroken{false};
     bool mFingerDown{false};
-    bool mFallbackNitSent{false};
+    bool mNitOnSent{false};
+    bool mNitOnByTimer{false};
+    bool mReassertNitOff{false};
     uint64_t mFodGeneration{0};
 
     std::optional<Clock::time_point> mArmDeadline;
@@ -541,6 +577,7 @@ class XiaomiDegasUdfpsHandler : public UdfpsHandler {
     std::optional<Clock::time_point> mReassertDeadline;
     uint64_t mReassertGen{0};
 
+    std::thread mExtCmdThread;
     std::thread mTimerThread;
     std::thread mEventThread;
 };
