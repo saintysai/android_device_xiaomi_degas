@@ -264,7 +264,7 @@ class ImsHealService : Service() {
         val state = trackedSubs[subId] ?: return
         state.lastServiceState = serviceState
         if (!isOnLteOrNr(serviceState)) {
-            resetSub(state)
+            pauseSub(state)
             return
         }
         if (hasImsNetworkForSub(subId)) {
@@ -306,12 +306,16 @@ class ImsHealService : Service() {
         if (state.strikes != 0 || state.attempts != 0 || state.checkScheduled) {
             if (DEBUG) Log.d(TAG, "sub ${state.subId} healthy/idle, clearing counters")
         }
+        pauseSub(state)
+        state.attempts = 0
+        state.quietUntilElapsedMs = 0L
+    }
+
+    private fun pauseSub(state: SubHealState) {
         handler.removeCallbacks(state.checkRunnable)
         state.checkScheduled = false
         state.deferredForCall = false
         state.strikes = 0
-        state.attempts = 0
-        state.quietUntilElapsedMs = 0L
     }
 
     private fun evaluateSub(subId: Int) {
@@ -327,7 +331,7 @@ class ImsHealService : Service() {
         val serviceState =
             state.lastServiceState ?: runCatching { state.telephonyManager.serviceState }.getOrNull()
         if (!isOnLteOrNr(serviceState)) {
-            resetSub(state)
+            pauseSub(state)
             return
         }
 
