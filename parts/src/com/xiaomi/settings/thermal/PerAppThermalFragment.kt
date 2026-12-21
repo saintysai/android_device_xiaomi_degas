@@ -44,6 +44,7 @@ class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
         val appInfo: ApplicationInfo,
         val isLauncher: Boolean,
         val profile: ThermalProfile?,
+        val autoProfile: ThermalProfile?,
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -243,6 +244,8 @@ class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
                                 appInfo = info,
                                 isLauncher = info.packageName in launcherPkgs,
                                 profile = assigned[info.packageName],
+                                autoProfile =
+                                    ThermalController.getAutoProfile(appContext, info.packageName),
                             )
                         }
                         .toList()
@@ -289,10 +292,14 @@ class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
     private fun showProfilePicker(entry: AppEntry) {
         val context = context ?: return
         val profiles = ThermalProfile.entries
+        val defaultLabel =
+            entry.autoProfile?.let {
+                getString(R.string.thermal_profile_auto_format, getString(it.labelRes))
+            } ?: getString(R.string.thermal_profile_follow_global)
         val labels =
             Array(profiles.size + 1) { idx ->
                 if (idx == 0) {
-                    getString(R.string.thermal_profile_follow_global)
+                    defaultLabel
                 } else {
                     getString(profiles[idx - 1].labelRes)
                 }
@@ -375,6 +382,16 @@ class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
                 holder.badge.setTextColor(
                     ctx.getColor(R.color.settingslib_materialColorOnPrimaryContainer)
                 )
+            } else if (item.autoProfile != null) {
+                holder.badge.text =
+                    ctx.getString(
+                        R.string.thermal_profile_auto_format,
+                        ctx.getString(item.autoProfile.labelRes),
+                    )
+                holder.badge.background = null
+                holder.badge.setTextColor(
+                    ctx.getColor(R.color.settingslib_materialColorOnSurfaceVariant)
+                )
             } else {
                 holder.badge.text = ctx.getString(R.string.thermal_profile_follow_global)
                 holder.badge.background = null
@@ -419,7 +436,9 @@ class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
                         oldItem.packageName == newItem.packageName
 
                     override fun areContentsTheSame(oldItem: AppEntry, newItem: AppEntry): Boolean =
-                        oldItem.label == newItem.label && oldItem.profile == newItem.profile
+                        oldItem.label == newItem.label &&
+                            oldItem.profile == newItem.profile &&
+                            oldItem.autoProfile == newItem.autoProfile
                 }
         }
     }

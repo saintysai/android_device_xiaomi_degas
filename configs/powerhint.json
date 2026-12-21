@@ -314,6 +314,7 @@
         "80",
         "60",
         "40",
+        "30",
         "25",
         "0"
       ],
@@ -326,6 +327,8 @@
         "100",
         "60",
         "40",
+        "30",
+        "15",
         "0"
       ],
       "ResetOnInit": true
@@ -334,14 +337,14 @@
       "Name": "GpuDvfsTimerMargin",
       "Path": "/sys/kernel/ged/hal/timer_base_dvfs_margin",
       "Values": [
-        "18743356",
         "50",
+        "35",
         "798"
       ],
       "ResetOnInit": true,
       "Comments": [
         "Verified against ged.ko::ged_timer_base_dvfs_margin bitfield encoding:",
-        "18743356 (0x011E00DC -> 99% max margin, step_enable=0) > 50 (0x32 -> 50%) > 798 (0x31E -> 30% dynamic default)"
+        "50 (0x32 -> 50% benchmark margin) > 35 (0x23 -> 35% launch margin) > 798 (0x31E -> 30% dynamic default)"
       ]
     },
     {
@@ -349,7 +352,7 @@
       "Path": "/sys/kernel/ged/hal/loading_base_dvfs_step",
       "Values": [
         "15",
-        "771",
+        "103",
         "4"
       ],
       "ResetOnInit": true
@@ -464,31 +467,25 @@
       "PowerHint": "INTERACTION",
       "Node": "CPULittleClusterMinFreq",
       "Duration": 0,
-      "Value": "800000"
+      "Value": "1000000"
     },
     {
       "PowerHint": "INTERACTION",
       "Node": "CPUMidClusterMinFreq",
       "Duration": 0,
-      "Value": "800000"
-    },
-    {
-      "PowerHint": "INTERACTION",
-      "Node": "CPUBigClusterMinFreq",
-      "Duration": 0,
-      "Value": "800000"
+      "Value": "1000000"
     },
     {
       "PowerHint": "INTERACTION",
       "Node": "UclampTAMin",
-      "Duration": 0,
+      "Duration": 58,
       "Value": "40"
     },
     {
       "PowerHint": "INTERACTION",
-      "Node": "PMQoSCpuDmaLatency",
-      "Duration": 0,
-      "Value": "33"
+      "Node": "UclampFgMin",
+      "Duration": 58,
+      "Value": "15"
     },
     {
       "PowerHint": "DISPLAY_UPDATE_IMMINENT",
@@ -530,7 +527,7 @@
       "PowerHint": "LAUNCH",
       "Node": "UclampTAMin",
       "Duration": 2000,
-      "Value": "100"
+      "Value": "80"
     },
     {
       "PowerHint": "LAUNCH",
@@ -542,13 +539,13 @@
       "PowerHint": "LAUNCH",
       "Node": "GpuDvfsTimerMargin",
       "Duration": 2000,
-      "Value": "18743356"
+      "Value": "35"
     },
     {
       "PowerHint": "LAUNCH",
       "Node": "GpuDvfsLoadingStep",
       "Duration": 2000,
-      "Value": "771"
+      "Value": "103"
     },
     {
       "PowerHint": "LAUNCH",
@@ -668,37 +665,31 @@
       "PowerHint": "EXPENSIVE_RENDERING",
       "Node": "CPULittleClusterMinFreq",
       "Duration": 0,
-      "Value": "2000000"
+      "Value": "1600000"
     },
     {
       "PowerHint": "EXPENSIVE_RENDERING",
       "Node": "CPUMidClusterMinFreq",
       "Duration": 0,
-      "Value": "2850000"
+      "Value": "2000000"
     },
     {
       "PowerHint": "EXPENSIVE_RENDERING",
       "Node": "UclampTAMin",
       "Duration": 0,
-      "Value": "100"
+      "Value": "40"
+    },
+    {
+      "PowerHint": "EXPENSIVE_RENDERING",
+      "Node": "UclampFgMin",
+      "Duration": 0,
+      "Value": "30"
     },
     {
       "PowerHint": "EXPENSIVE_RENDERING",
       "Node": "GpuPwrLevel",
       "Duration": 0,
-      "Value": "38"
-    },
-    {
-      "PowerHint": "EXPENSIVE_RENDERING",
-      "Node": "GpuDvfsTimerMargin",
-      "Duration": 0,
-      "Value": "50"
-    },
-    {
-      "PowerHint": "EXPENSIVE_RENDERING",
-      "Node": "GpuDvfsLoadingStep",
-      "Duration": 0,
-      "Value": "15"
+      "Value": "45"
     },
     {
       "PowerHint": "EXPENSIVE_RENDERING",
@@ -788,6 +779,24 @@
       "Node": "CPUBigClusterMaxFreq",
       "Duration": 0,
       "Value": "2500000"
+    },
+    {
+      "PowerHint": "LOW_POWER",
+      "Node": "CPULittleClusterMaxFreq",
+      "Duration": 0,
+      "Value": "1800000"
+    },
+    {
+      "PowerHint": "LOW_POWER",
+      "Node": "CPUMidClusterMaxFreq",
+      "Duration": 0,
+      "Value": "2000000"
+    },
+    {
+      "PowerHint": "LOW_POWER",
+      "Node": "CPUBigClusterMaxFreq",
+      "Duration": 0,
+      "Value": "2200000"
     },
     {
       "PowerHint": "LOW_POWER",
@@ -973,21 +982,14 @@
     },
     {
       "PowerHint": "GAME",
+      "Type": "EndHint",
+      "Value": "INTERACTION"
+    },
+    {
+      "PowerHint": "GAME",
       "Node": "UclampTAMin",
       "Duration": 0,
       "Value": "25"
-    },
-    {
-      "PowerHint": "GAME",
-      "Node": "GpuDvfsTimerMargin",
-      "Duration": 0,
-      "Value": "50"
-    },
-    {
-      "PowerHint": "GAME",
-      "Node": "GpuDvfsLoadingStep",
-      "Duration": 0,
-      "Value": "15"
     },
     {
       "PowerHint": "GAME",
@@ -1095,7 +1097,7 @@
       "PowerHint": "SYSTEM_UI",
       "Node": "CPUBigClusterMinFreq",
       "Duration": 0,
-      "Value": "1800000"
+      "Value": "1400000"
     },
     {
       "PowerHint": "SYSTEM_UI",
@@ -1107,7 +1109,7 @@
       "PowerHint": "SYSTEM_UI",
       "Node": "UclampTAMin",
       "Duration": 0,
-      "Value": "80"
+      "Value": "60"
     },
     {
       "PowerHint": "SYSTEM_UI",
@@ -1132,12 +1134,6 @@
       "Node": "CPUMidClusterMinFreq",
       "Duration": 0,
       "Value": "1400000"
-    },
-    {
-      "PowerHint": "FLING",
-      "Node": "CPUBigClusterMinFreq",
-      "Duration": 0,
-      "Value": "1200000"
     },
     {
       "PowerHint": "FLING",

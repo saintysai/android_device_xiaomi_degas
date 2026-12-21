@@ -89,6 +89,7 @@ class ThermalService : Service() {
                 if (intent.action != Intent.ACTION_PACKAGE_FULLY_REMOVED) return
                 val pkg = intent.data?.schemeSpecificPart ?: return
                 workerHandler.post {
+                    ThermalController.invalidateAutoProfile(pkg)
                     if (ThermalController.getAppProfile(this@ThermalService, pkg) != null) {
                         ThermalController.setAppProfile(this@ThermalService, pkg, null)
                     }
@@ -189,7 +190,7 @@ class ThermalService : Service() {
     }
 
     private fun computePerAppActive(): Boolean =
-        ThermalController.isPerAppEnabled(this) && ThermalController.getCustomizedAppCount(this) > 0
+        ThermalController.isPerAppEnabled(this)
 
     @Synchronized
     private fun updateBatteryReceiverRegistration() {

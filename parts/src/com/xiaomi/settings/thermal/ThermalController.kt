@@ -9,9 +9,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.service.quicksettings.TileService
 import android.util.Log
+import android.util.LruCache
 import com.xiaomi.settings.PartsPrefs
 import com.xiaomi.settings.R
 import java.io.File
@@ -30,6 +33,17 @@ object ThermalController {
 
     private const val SCENARIO_CHARGE_SCREEN_OFF = 27
     private const val SCENARIO_CHARGE_SCREEN_ON = 0
+    private const val AUTO_PROFILE_NONE = -1
+
+    private val CAMERA_PACKAGES =
+        setOf(
+            "com.android.camera",
+            "com.google.android.GoogleCamera",
+            "org.lineageos.aperture",
+            "com.xiaomi.camera",
+        )
+
+    private val autoProfileCache = LruCache<String, Int>(64)
 
     @Volatile private var supportedCached = false
 
@@ -39,10 +53,12 @@ object ThermalController {
         val labelRes: Int,
         val isGlobal: Boolean,
     ) {
-        DEFAULT(50, "50", R.string.thermal_profile_default, true),
         BALANCED(0, "0", R.string.thermal_profile_balanced, true),
-        GAMING(18, "18", R.string.thermal_profile_gaming, true),
+        GAMING(19, "19", R.string.thermal_profile_gaming, true),
+        GAMING_HEAVY(20, "20", R.string.thermal_profile_gaming_heavy, true),
         PERFORMANCE(6, "6", R.string.thermal_profile_performance, true),
+        DEFAULT(50, "50", R.string.thermal_profile_default, true),
+        GAMING_TOURNAMENT(18, "18", R.string.thermal_profile_gaming_tournament, false),
         CAMERA(15, "15", R.string.thermal_profile_camera, false),
         VIDEO(11, "11", R.string.thermal_profile_video, false),
         NAVIGATION(10, "10", R.string.thermal_profile_navigation, false),
@@ -51,11 +67,16 @@ object ThermalController {
         companion object {
             val globalEntries: List<ThermalProfile> = entries.filter { it.isGlobal }
 
+            fun fromScenario(scenario: Int): ThermalProfile? =
+                entries.find { it.scenario == scenario }
+
             fun fromPrefValue(value: String?): ThermalProfile? =
                 entries.find { it.prefValue == value }
 
-            fun fromGlobalPrefValue(value: String?): ThermalProfile =
-                globalEntries.find { it.prefValue == value } ?: DEFAULT_BASELINE_PROFILE
+            fun fromGlobalPrefValue(value: String?): ThermalProfile {
+                if (value == "18") return GAMING
+                return globalEntries.find { it.prefValue == value } ?: DEFAULT_BASELINE_PROFILE
+            }
 
             fun nextGlobal(current: ThermalProfile): ThermalProfile {
                 val idx = globalEntries.indexOf(current)
@@ -68,7 +89,7 @@ object ThermalController {
         }
     }
 
-    val DEFAULT_BASELINE_PROFILE: ThermalProfile = ThermalProfile.PERFORMANCE
+    val DEFAULT_BASELINE_PROFILE: ThermalProfile = ThermalProfile.BALANCED
 
     fun warmSupported(): Boolean = isSupported()
 
@@ -105,7 +126,7 @@ object ThermalController {
     }
 
     fun isSmartChargingThermalEnabled(context: Context): Boolean =
-        PartsPrefs.main(context).getBoolean(KEY_SMART_CHARGING_THERMAL, false)
+        PartsPrefs.main(context).getBoolean(KEY_SMART_CHARGING_THERMAL, true)
 
     fun setSmartChargingThermalEnabled(context: Context, enabled: Boolean) {
         PartsPrefs.main(context).edit().putBoolean(KEY_SMART_CHARGING_THERMAL, enabled).apply()
@@ -114,11 +135,52 @@ object ThermalController {
     }
 
     fun isPerAppEnabled(context: Context): Boolean =
-        PartsPrefs.main(context).getBoolean(KEY_PER_APP_ENABLED, false)
+        PartsPrefs.main(context).getBoolean(KEY_PER_APP_ENABLED, true)
 
     fun setPerAppEnabled(context: Context, enabled: Boolean) {
         PartsPrefs.main(context).edit().putBoolean(KEY_PER_APP_ENABLED, enabled).apply()
         notifyConfigChanged(context)
+    }
+
+    fun invalidateAutoProfile(packageName: String) {
+        synchronized(autoProfileCache) {
+            autoProfileCache.remove(packageName)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun getAutoProfile(context: Context, packageName: String): ThermalProfile? {
+        synchronized(autoProfileCache) {
+            autoProfileCache.get(packageName)?.let { cached ->
+                return if (cached == AUTO_PROFILE_NONE) null else ThermalProfile.fromScenario(cached)
+            }
+        }
+        val detected =
+            when {
+                packageName in CAMERA_PACKAGES -> ThermalProfile.CAMERA
+                else -> {
+                    val info =
+                        runCatching {
+                            context.packageManager.getApplicationInfo(
+                                packageName,
+                                PackageManager.ApplicationInfoFlags.of(0L),
+                            )
+                        }.getOrNull()
+                    when {
+                        info == null -> null
+                        info.category == ApplicationInfo.CATEGORY_GAME ||
+                            (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ->
+                            ThermalProfile.GAMING
+                        info.category == ApplicationInfo.CATEGORY_VIDEO -> ThermalProfile.VIDEO
+                        info.category == ApplicationInfo.CATEGORY_MAPS -> ThermalProfile.NAVIGATION
+                        else -> null
+                    }
+                }
+            }
+        synchronized(autoProfileCache) {
+            autoProfileCache.put(packageName, detected?.scenario ?: AUTO_PROFILE_NONE)
+        }
+        return detected
     }
 
     fun getAppProfile(context: Context, packageName: String): ThermalProfile? =
@@ -172,13 +234,17 @@ object ThermalController {
         if (isCharging && isSmartChargingThermalEnabled(context)) {
             return if (isScreenOn) SCENARIO_CHARGE_SCREEN_ON else SCENARIO_CHARGE_SCREEN_OFF
         }
+        val selected = getSelectedProfile(context)
         if (!isScreenOn) {
-            return getSelectedProfile(context).scenario
+            return selected.scenario
         }
         if (isPerAppEnabled(context) && !foregroundPackage.isNullOrEmpty()) {
             getAppProfile(context, foregroundPackage)?.let { return it.scenario }
+            if (selected == DEFAULT_BASELINE_PROFILE || selected == ThermalProfile.DEFAULT) {
+                getAutoProfile(context, foregroundPackage)?.let { return it.scenario }
+            }
         }
-        return getSelectedProfile(context).scenario
+        return selected.scenario
     }
 
     fun applyEffectiveProfile(
