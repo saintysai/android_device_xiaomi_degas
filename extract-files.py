@@ -9,6 +9,8 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
+import zipfile
 from pathlib import Path
 
 _DEVICE_DIR = str(Path(__file__).resolve().parent)
@@ -59,6 +61,30 @@ THERMAL_NOLIMITS_NEW_BAT = (
 
 MIN_ELF_LOAD_ALIGN = 0x10000  # 64 KiB page-size safe PT_LOAD alignment
 LIBBASE_V34_SONAME = 'libbase-v34.so'
+
+VNDK_V34_APEX_PATTERN = r'^com\.android\.vndk\.v34\.apex$'
+VNDK_V34_DUMP_DIR = 'system_ext/apex/com.android.vndk.v34'
+
+
+def extract_vndk_v34_apex(ctx, file_path: str, work_dir: str) -> None:
+    out_dir = Path(work_dir, VNDK_V34_DUMP_DIR)
+    if out_dir.is_dir():
+        return None
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        with zipfile.ZipFile(file_path) as apex:
+            payload = apex.extract('apex_payload.img', tmp_dir)
+        out_dir.mkdir(parents=True)
+        subprocess.run(
+            ['debugfs', '-R', f'rdump / {out_dir}', payload],
+            check=True,
+            capture_output=True,
+        )
+
+    if not (out_dir / 'lib64/libbase.so').is_file():
+        raise RuntimeError(f'{VNDK_V34_DUMP_DIR}/lib64/libbase.so missing after unpacking {file_path}')
+
+    return None
 
 
 def _aes128_cbc_decrypt(data: bytes) -> bytes:
@@ -197,10 +223,11 @@ def inspect_elf64_load_align_and_soname(data: bytes) -> tuple[list[int], str | N
 
 def _resolve_patchelf() -> str:
     try:
-        from extract_utils.tools import PATCHELF_0_18
+        from extract_utils.tools import patchelf_version_path_map
 
-        if PATCHELF_0_18 and Path(PATCHELF_0_18).exists():
-            return str(PATCHELF_0_18)
+        patchelf_0_18 = patchelf_version_path_map.get('0_18')
+        if patchelf_0_18 and Path(patchelf_0_18).exists():
+            return str(patchelf_0_18)
     except ImportError:
         pass
     patchelf = shutil.which('patchelf')
@@ -407,9 +434,6 @@ blob_fixups: blob_fixups_user_type = {
         .remove_needed('libdumpstateutil.so')
         .replace_needed('libcamera2ndk_vendor.so', 'libcamera2ndk_vendor-v34.so'),
 
-    'odm/lib64/libmiremosaic.so': blob_fixup()
-        .add_needed('libremosaic_wrapper.so'),
-
     ('odm/lib64/camera/plugins/com.xiaomi.plugin.mialgoainr.so',
      'odm/lib64/hw/displayfeature.default.so',
      'vendor/lib64/libHardwareBacklightcore.so',
@@ -544,6 +568,9 @@ module = ExtractUtilsModule(
     lib_fixups=lib_fixups,
     namespace_imports=namespace_imports,
     add_firmware_proprietary_file=False,
+    extract_fns={
+        VNDK_V34_APEX_PATTERN: extract_vndk_v34_apex,
+    },
 )
 
 module.add_proprietary_file('proprietary-files-face.txt').add_copy_files_guard(
