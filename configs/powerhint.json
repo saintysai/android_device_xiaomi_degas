@@ -478,13 +478,13 @@
     {
       "PowerHint": "INTERACTION",
       "Node": "UclampTAMin",
-      "Duration": 58,
+      "Duration": 0,
       "Value": "40"
     },
     {
       "PowerHint": "INTERACTION",
       "Node": "UclampFgMin",
-      "Duration": 58,
+      "Duration": 0,
       "Value": "15"
     },
     {
