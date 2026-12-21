@@ -139,7 +139,7 @@ index be4af82..2cdd355 100644
 +    private void registerFreeformDisplayAdapterLocked() {
 +        mFreeformDisplayAdapter = new LMOFreeformDisplayAdapter(
 +                mSyncRoot, mContext, mHandler, mDisplayDeviceRepo, mLogicalDisplayMapper,
-+                mUiHandler, mFlags);
++                mUiHandler);
 +        registerDisplayAdapterLocked(mFreeformDisplayAdapter);
 +    }
 +
