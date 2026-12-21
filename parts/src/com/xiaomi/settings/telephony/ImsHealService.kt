@@ -251,7 +251,7 @@ class ImsHealService : Service() {
                 .onSuccess {
                     trackedSubs[subId] = state
                     if (DEBUG) Log.d(TAG, "Tracking sub $subId")
-                    if (isOnLteOrNr(state.lastServiceState) && !hasImsNetworkForSub(subId)) {
+                    if (isVolteOffered(state.lastServiceState) && !hasImsNetworkForSub(subId)) {
                         scheduleCheck(subId, INITIAL_CHECK_DELAY_MS)
                     }
                 }
@@ -263,7 +263,7 @@ class ImsHealService : Service() {
         if (destroyed) return
         val state = trackedSubs[subId] ?: return
         state.lastServiceState = serviceState
-        if (!isOnLteOrNr(serviceState)) {
+        if (!isVolteOffered(serviceState)) {
             pauseSub(state)
             return
         }
@@ -330,7 +330,7 @@ class ImsHealService : Service() {
 
         val serviceState =
             state.lastServiceState ?: runCatching { state.telephonyManager.serviceState }.getOrNull()
-        if (!isOnLteOrNr(serviceState)) {
+        if (!isVolteOffered(serviceState)) {
             pauseSub(state)
             return
         }
@@ -453,19 +453,22 @@ class ImsHealService : Service() {
         return false
     }
 
-    private fun isOnLteOrNr(serviceState: ServiceState?): Boolean {
+    private fun isVolteOffered(serviceState: ServiceState?): Boolean {
         val registrationInfo =
             serviceState?.getNetworkRegistrationInfo(
                 NetworkRegistrationInfo.DOMAIN_PS,
                 AccessNetworkConstants.TRANSPORT_TYPE_WWAN,
             ) ?: return false
         if (!registrationInfo.isRegistered) return false
-        return when (registrationInfo.accessNetworkTechnology) {
-            TelephonyManager.NETWORK_TYPE_LTE,
-            TelephonyManager.NETWORK_TYPE_LTE_CA,
-            TelephonyManager.NETWORK_TYPE_NR -> true
-            else -> false
-        }
+        val onLteOrNr =
+            when (registrationInfo.accessNetworkTechnology) {
+                TelephonyManager.NETWORK_TYPE_LTE,
+                TelephonyManager.NETWORK_TYPE_LTE_CA,
+                TelephonyManager.NETWORK_TYPE_NR -> true
+                else -> false
+            }
+        return onLteOrNr &&
+            registrationInfo.dataSpecificInfo?.vopsSupportInfo?.isVopsSupported == true
     }
 
     private fun healAllowedNetworkTypes(
