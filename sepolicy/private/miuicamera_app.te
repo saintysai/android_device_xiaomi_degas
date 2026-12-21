@@ -20,6 +20,9 @@ allow miuicamera_app {
 binder_call(miuicamera_app, gpuservice)
 
 allow miuicamera_app privapp_data_file:lnk_file create_file_perms;
+
+allow miuicamera_app privapp_data_file:file execute;
+
 allow miuicamera_app { proc_pressure_cpu proc_pressure_io proc_pressure_mem }:file r_file_perms;
 
 dontaudit miuicamera_app radio_service:service_manager find;
