@@ -546,7 +546,8 @@ blob_fixups: blob_fixups_user_type = {
 
     'system_ext/lib64/libsink-mtk.so': blob_fixup()
         .call(fix_libsink_fields, need_tmp_dir=False)
-        .add_needed('libaudiotrack_degas_shim.so'),
+        .add_needed('libaudiotrack_degas_shim.so')
+        .add_needed('libstagefright_surface_utils.so'),
 
     'odm/bin/hw/vendor.xiaomi.sensor.citsensorservice.aidl': blob_fixup()
         .replace_needed('libtinyxml2.so', 'libtinyxml2-v34.so')
