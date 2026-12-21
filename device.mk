@@ -459,7 +459,6 @@ PRODUCT_PACKAGES += \
     DolbyAtmos
 endif
 
-# ViPER4AndroidFX-RE
 ifneq ($(wildcard packages/apps/ViPER4AndroidFX/config.mk),)
 TARGET_EXCLUDES_AUDIOFX := true
 $(call inherit-product, packages/apps/ViPER4AndroidFX/config.mk)

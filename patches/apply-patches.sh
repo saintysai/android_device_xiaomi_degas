@@ -35,6 +35,7 @@ PATCHES=(
     "optional|frameworks/base|frameworks_base/0006-LMOFreeform-framework-service-integration.patch"
     "optional|frameworks/base|frameworks_base/0005-LMOFreeform-guard-virtual-displays-and-fix-session-leaks.patch"
     "optional|packages/apps/LMOFreeform|packages_apps_LMOFreeform/0001-LMOFreeform-release-surface-before-destroy-and-A17-UserExtension.patch"
+    "optional|packages/apps/ViPER4AndroidFX|packages_apps_ViPER4AndroidFX/0001-v4a-drop-redundant-shared-libs-for-A17.patch"
     "optional|build/soong|build_soong/0001-check-boot-jars-allow-libremobileos-freeform.patch"
     "optional|vendor/apn|vendor_apn/0001-apn-fix-Indonesian-carrier-defaults.patch"
 )

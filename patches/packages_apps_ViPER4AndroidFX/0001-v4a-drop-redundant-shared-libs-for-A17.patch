@@ -1,0 +1,15 @@
+diff --git a/Android.bp b/Android.bp
+index 17a9979..b818d86 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -33,10 +33,7 @@ cc_prebuilt_library_shared {
+         },
+     },
+     shared_libs: [
+-        "libaudioutils",
+-        "libcutils",
+         "liblog",
+-        "libc++",
+         "libc",
+         "libm",
+         "libdl",
