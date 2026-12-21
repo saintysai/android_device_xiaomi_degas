@@ -261,6 +261,10 @@ def lib_fixup_vendor_suffix(lib: str, partition: str, *args, **kwargs):
     return f'{lib}-{partition}' if partition == 'vendor' else None
 
 
+def lib_fixup_vendor_copy_only(lib: str, partition: str, *args, **kwargs):
+    return f'{lib}-vendor' if partition in ('vendor', 'odm') else None
+
+
 lib_fixups: lib_fixups_user_type = {
     **lib_fixups,
     ('libtflite_mtk',
@@ -277,8 +281,8 @@ lib_fixups: lib_fixups_user_type = {
      'libmialgo_utils',
      'libremosaic_wrapper',
      'vendor.mediatek.hardware.mbrain-V2-ndk',
-     'vendor.mediatek.hardware.pq_aidl-V7-ndk',
-     'vendor.xiaomi.hw.touchfeature-V1-ndk'): lib_fixup_vendor_suffix,
+     'vendor.mediatek.hardware.pq_aidl-V7-ndk'): lib_fixup_vendor_suffix,
+    'vendor.xiaomi.hw.touchfeature-V1-ndk': lib_fixup_vendor_copy_only,
 }
 
 
