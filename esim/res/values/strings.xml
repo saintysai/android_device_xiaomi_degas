@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="app_name">eSIM Switcher</string>
+    <string name="esim_title">eSIM</string>
+    <string name="esim_summary">Switch SIM 2 between eSIM and physical SIM</string>
+    <string name="esim_enable_name">Use eSIM</string>
+    <string name="esim_footer_note">Enabling eSIM switches SIM slot 2 from the physical SIM tray to the built-in eUICC chip. Disabling eSIM restores physical SIM 2.</string>
+    <string name="esim_warning_title">Active eSIM profile</string>
+    <string name="esim_warning_message">Disable your active eSIM profile first before switching slot 2 back to physical SIM.</string>
+    <string name="esim_switch_failed">Modem radio service for SIM 2 is unavailable. Try again in a moment.</string>
+    <string name="esim_tile_esim">eSIM</string>
+    <string name="esim_tile_card">SIM 2</string>
+    <string name="esim_dialog_to_esim">Switch slot 2 from physical SIM to built-in eSIM?</string>
+    <string name="esim_dialog_to_card">Switch slot 2 from built-in eSIM back to physical SIM?</string>
+</resources>

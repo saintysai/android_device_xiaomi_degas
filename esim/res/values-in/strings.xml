@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="app_name">Pengalih eSIM</string>
+    <string name="esim_title">eSIM</string>
+    <string name="esim_summary">Alihkan SIM 2 antara eSIM dan kartu SIM fisik</string>
+    <string name="esim_enable_name">Gunakan eSIM</string>
+    <string name="esim_footer_note">Mengaktifkan eSIM akan mengalihkan slot SIM 2 dari kartu SIM fisik ke chip eUICC bawaan. Menonaktifkan eSIM akan mengembalikan slot SIM 2 fisik.</string>
+    <string name="esim_warning_title">Profil eSIM sedang aktif</string>
+    <string name="esim_warning_message">Nonaktifkan profil eSIM yang sedang aktif terlebih dahulu sebelum mengembalikan slot 2 ke kartu SIM fisik.</string>
+    <string name="esim_switch_failed">Layanan radio modem SIM 2 belum tersedia. Coba lagi beberapa saat lagi.</string>
+    <string name="esim_tile_esim">eSIM</string>
+    <string name="esim_tile_card">SIM 2</string>
+    <string name="esim_dialog_to_esim">Alihkan slot 2 dari kartu SIM fisik ke eSIM bawaan?</string>
+    <string name="esim_dialog_to_card">Alihkan slot 2 dari eSIM bawaan kembali ke kartu SIM fisik?</string>
+</resources>

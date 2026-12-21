@@ -1,0 +1,28 @@
+//
+// SPDX-FileCopyrightText: The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+android_app {
+    name: "DegasEsimSwitcher",
+    certificate: "platform",
+    defaults: ["SettingsLibDefaults"],
+    srcs: ["src/**/*.kt"],
+    platform_apis: true,
+    privileged: true,
+    system_ext_specific: true,
+    static_libs: [
+        "androidx.core_core",
+        "androidx.preference_preference",
+    ],
+    required: [
+        "privapp-permissions-com.xiaomi.degas.esim.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-com.xiaomi.degas.esim.xml",
+    src: "permissions/privapp-permissions-com.xiaomi.degas.esim.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}

@@ -1,8 +1,8 @@
 diff --git a/Android.bp b/Android.bp
-index c8fd90503..6c908728a 100644
+index 424728d..55f259b 100644
 --- a/Android.bp
 +++ b/Android.bp
-@@ -144,6 +144,7 @@ filegroup {
+@@ -151,6 +151,7 @@ filegroup {
          ":deviceproductinfoconstants_aidl",
  
          ":adbrootservice_aidl",
@@ -11,10 +11,10 @@ index c8fd90503..6c908728a 100644
          // For the generated R.java and Manifest.java
          ":framework-res{.aapt.srcjar}",
 diff --git a/core/java/android/hardware/display/DisplayManagerInternal.java b/core/java/android/hardware/display/DisplayManagerInternal.java
-index 8ae295dd7..0b47a7bc8 100644
+index bffc46f..7da3ada 100644
 --- a/core/java/android/hardware/display/DisplayManagerInternal.java
 +++ b/core/java/android/hardware/display/DisplayManagerInternal.java
-@@ -24,18 +24,22 @@ import android.graphics.Point;
+@@ -30,18 +30,22 @@ import android.graphics.Point;
  import android.hardware.SensorManager;
  import android.hardware.input.HostUsiVersion;
  import android.os.Handler;
@@ -37,7 +37,7 @@ index 8ae295dd7..0b47a7bc8 100644
  import java.lang.annotation.Retention;
  import java.lang.annotation.RetentionPolicy;
  import java.util.List;
-@@ -523,6 +527,17 @@ public abstract class DisplayManagerInternal {
+@@ -568,6 +572,17 @@ public abstract class DisplayManagerInternal {
       */
      public abstract int[] getDisplayIds(boolean includeDisabled);
  
@@ -56,10 +56,10 @@ index 8ae295dd7..0b47a7bc8 100644
       * Get group id for given display id
       */
 diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
-index fc977e3c7..327492b59 100644
+index 065c400..19d2a68 100644
 --- a/core/res/AndroidManifest.xml
 +++ b/core/res/AndroidManifest.xml
-@@ -984,6 +984,10 @@
+@@ -1006,6 +1006,10 @@
          android:knownCerts="@array/config_setContactsDefaultAccountKnownSigners"
          android:featureFlag="android.provider.new_default_account_api_enabled"/>
  
@@ -71,10 +71,10 @@ index fc977e3c7..327492b59 100644
      <!-- Permissions for accessing user's calendar                              -->
      <!-- ====================================================================== -->
 diff --git a/services/Android.bp b/services/Android.bp
-index 1cf0712a5..364497b0f 100644
+index a0312c0..12b7c51 100644
 --- a/services/Android.bp
 +++ b/services/Android.bp
-@@ -137,6 +137,7 @@ filegroup {
+@@ -138,6 +138,7 @@ filegroup {
          ":services.credentials-sources",
          ":services.devicepolicy-sources",
          ":services.files-sources",
@@ -82,19 +82,19 @@ index 1cf0712a5..364497b0f 100644
          ":services.lskfreset-sources",
          ":services.midi-sources",
          ":services.musicsearch-sources",
-@@ -338,6 +339,7 @@ java_library {
+@@ -334,6 +335,7 @@ java_library {
+         "services.credentials",
          "services.devicepolicy",
-         "services.flags",
          "services.files",
 +        "services.freeform",
          "services.lskfreset",
          "services.midi",
          "services.musicsearch",
 diff --git a/services/core/Android.bp b/services/core/Android.bp
-index 3cb1b961d..4b94473e3 100644
+index ae1659f..650851a 100644
 --- a/services/core/Android.bp
 +++ b/services/core/Android.bp
-@@ -154,6 +154,7 @@ java_library_static {
+@@ -268,6 +268,7 @@ java_library_static {
          ":device-state-config",
          ":memory-limiter-config",
          ":services-sources-telecom",
@@ -103,10 +103,10 @@ index 3cb1b961d..4b94473e3 100644
          "java/com/android/server/am/EventLogTags.logtags",
          "java/com/android/server/wm/EventLogTags.logtags",
 diff --git a/services/core/java/com/android/server/display/DisplayManagerService.java b/services/core/java/com/android/server/display/DisplayManagerService.java
-index e2bb1996a..b38dccd28 100644
+index be4af82..2cdd355 100644
 --- a/services/core/java/com/android/server/display/DisplayManagerService.java
 +++ b/services/core/java/com/android/server/display/DisplayManagerService.java
-@@ -223,6 +223,8 @@ import com.android.server.wm.DesktopModeHelper;
+@@ -251,6 +251,8 @@ import com.android.server.wm.DesktopModeHelper;
  import com.android.server.wm.SurfaceAnimationThread;
  import com.android.server.wm.WindowManagerInternal;
  
@@ -115,16 +115,16 @@ index e2bb1996a..b38dccd28 100644
  import java.io.FileDescriptor;
  import java.io.PrintWriter;
  import java.util.ArrayList;
-@@ -594,6 +596,8 @@ public final class DisplayManagerService extends SystemService {
+@@ -640,6 +642,8 @@ public final class DisplayManagerService extends SystemService {
+     // only be used for the devices in projected mode.
      private boolean mIncludeDefaultDisplayInTopology = true;
-     private final boolean mStableEdidsFlag;
  
 +    private LMOFreeformDisplayAdapter mFreeformDisplayAdapter;
 +
      private final BroadcastReceiver mIdleModeReceiver = new BroadcastReceiver() {
          @Override
          public void onReceive(Context context, Intent intent) {
-@@ -2566,6 +2570,7 @@ public final class DisplayManagerService extends SystemService {
+@@ -2859,6 +2863,7 @@ public final class DisplayManagerService extends SystemService {
              if (shouldRegisterNonEssentialDisplayAdaptersLocked()) {
                  registerOverlayDisplayAdapterLocked();
                  registerWifiDisplayAdapterLocked();
@@ -132,7 +132,7 @@ index e2bb1996a..b38dccd28 100644
              }
          }
      }
-@@ -2587,6 +2592,13 @@ public final class DisplayManagerService extends SystemService {
+@@ -2880,6 +2885,13 @@ public final class DisplayManagerService extends SystemService {
          }
      }
  
@@ -146,8 +146,8 @@ index e2bb1996a..b38dccd28 100644
      private boolean shouldRegisterNonEssentialDisplayAdaptersLocked() {
          // In safe mode, we disable non-essential display adapters to give the user
          // an opportunity to fix broken settings or other problems that might affect
-@@ -7144,6 +7156,23 @@ public final class DisplayManagerService extends SystemService {
-                 scheduleTopologiesReload(mCurrentUserId, /*isUserSwitching=*/ false);
+@@ -7866,6 +7878,23 @@ public final class DisplayManagerService extends SystemService {
+                 scheduleUserTopologiesReload(mCurrentUserId, /* isUserSwitching= */ false);
              }
          }
 +
@@ -171,10 +171,10 @@ index e2bb1996a..b38dccd28 100644
  
      class DesiredDisplayModeSpecsObserver
 diff --git a/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java b/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java
-index aa0c5b2e1..1a306e5f8 100644
+index 5fa6e49..b32d109 100644
 --- a/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java
 +++ b/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java
-@@ -3087,6 +3087,12 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
+@@ -3151,6 +3151,12 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks, OnRoleHold
                      mService.continueWindowLayout();
                  }
              }
@@ -188,10 +188,10 @@ index aa0c5b2e1..1a306e5f8 100644
              callingPackage = task.mCallingPackage;
              callingFeatureId = task.mCallingFeatureId;
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 4fdf64379..ce2ae6307 100644
+index a483cce..05fa081 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-@@ -432,6 +432,14 @@ public abstract class WindowManagerInternal {
+@@ -440,6 +440,14 @@ public abstract class WindowManagerInternal {
          default void dragRecipientExited(IWindow window) {}
      }
  
@@ -206,10 +206,10 @@ index 4fdf64379..ce2ae6307 100644
      /**
       * Request the interface to access features implemented by AccessibilityController.
       */
-@@ -1394,4 +1402,12 @@ public abstract class WindowManagerInternal {
-      * @param ready True if the theme is ready, false otherwise.
+@@ -1472,4 +1480,12 @@ public abstract class WindowManagerInternal {
+      * @return {@code true} if sensitive content protection is enabled.
       */
-     public abstract void setThemeReady(boolean ready);
+     public abstract boolean isSensitiveContentProtectionEnabled(int displayId);
 +
 +    /**
 +     * Register/unregister callbacks for secure content showing up on the display.
@@ -220,10 +220,10 @@ index 4fdf64379..ce2ae6307 100644
 +            DisplaySecureContentListener listener);
  }
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index b7c7ea467..1e12f9c48 100644
+index 2087a69..217cdbc 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -806,6 +806,9 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -821,6 +821,9 @@ public class WindowManagerService extends IWindowManager.Stub
      WindowManagerInternal.OnHardKeyboardStatusChangeListener mHardKeyboardStatusChangeListener;
      WindowManagerInternal.OnImeRequestedChangedListener mOnImeRequestedChangedListener;
  
@@ -233,7 +233,7 @@ index b7c7ea467..1e12f9c48 100644
      SettingsObserver mSettingsObserver;
      final EmbeddedWindowController mEmbeddedWindowController;
      final AnrController mAnrController;
-@@ -5976,6 +5979,15 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -6070,6 +6073,15 @@ public class WindowManagerService extends IWindowManager.Stub
          }
      }
  
@@ -249,9 +249,9 @@ index b7c7ea467..1e12f9c48 100644
      // -------------------------------------------------------------
      // Input Events and Focus Management
      // -------------------------------------------------------------
-@@ -9624,6 +9636,20 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9970,6 +9982,20 @@ public class WindowManagerService extends IWindowManager.Stub
+                 return dc != null && dc.isRecordingContentTask();
              }
-             WindowManagerService.this.requestAssistScreenshotInternal(receiver, displayId);
          }
 +
 +        @Override
@@ -270,32 +270,9 @@ index b7c7ea467..1e12f9c48 100644
      }
  
      /** Called to inform window manager if non-Vr UI shoul be disabled or not. */
-diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index 561e1d34f..75e224ad6 100644
---- a/services/java/com/android/server/SystemServer.java
-+++ b/services/java/com/android/server/SystemServer.java
-@@ -177,6 +177,7 @@ import com.android.server.custom.CustomDeviceConfigService;
- import com.android.server.devicepolicy.DevicePolicyManagerService;
- import com.android.server.devicestate.DeviceStateManagerService;
- import com.android.server.display.DisplayManagerService;
-+import com.android.server.display.FreeformService;
- import com.android.server.display.color.ColorDisplayService;
- import com.android.server.dreams.DreamManagerService;
- import com.android.server.emergency.EmergencyAffordanceService;
-@@ -2859,6 +2860,10 @@ public final class SystemServer implements Dumpable {
-                 t.traceEnd();
-             }
- 
-+            t.traceBegin("FreeformService");
-+            mSystemServiceManager.startService(FreeformService.class);
-+            t.traceEnd();
-+
-             if (!isWatch) {
-                 t.traceBegin("StartPruneInstantAppsJobService");
-                 try {
 diff --git a/services/freeform/Android.bp b/services/freeform/Android.bp
 new file mode 100644
-index 000000000..392045117
+index 0000000..3920451
 --- /dev/null
 +++ b/services/freeform/Android.bp
 @@ -0,0 +1,27 @@
@@ -328,7 +305,7 @@ index 000000000..392045117
 +}
 diff --git a/services/freeform/jarjar-rules.txt b/services/freeform/jarjar-rules.txt
 new file mode 100644
-index 000000000..a50af24f3
+index 0000000..a50af24
 --- /dev/null
 +++ b/services/freeform/jarjar-rules.txt
 @@ -0,0 +1,2 @@
@@ -336,7 +313,7 @@ index 000000000..a50af24f3
 +rule kotlinx.** com.libremobileos.server.jarjar.@0
 diff --git a/services/freeform/java/com/android/server/display/FreeformService.java b/services/freeform/java/com/android/server/display/FreeformService.java
 new file mode 100644
-index 000000000..af5c3a548
+index 0000000..af5c3a5
 --- /dev/null
 +++ b/services/freeform/java/com/android/server/display/FreeformService.java
 @@ -0,0 +1,59 @@
@@ -399,3 +376,26 @@ index 000000000..af5c3a548
 +        LMOFreeformServiceHolder.init(uiService, service);
 +    }
 +}
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+index d578ea4..6e4a5a4 100644
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -178,6 +178,7 @@ import com.android.server.custom.CustomDeviceConfigService;
+ import com.android.server.devicepolicy.DevicePolicyManagerService;
+ import com.android.server.devicestate.DeviceStateManagerService;
+ import com.android.server.display.DisplayManagerService;
++import com.android.server.display.FreeformService;
+ import com.android.server.display.color.ColorDisplayService;
+ import com.android.server.dreams.DreamManagerService;
+ import com.android.server.emergency.EmergencyAffordanceService;
+@@ -2916,6 +2917,10 @@ public final class SystemServer implements Dumpable {
+                 }
+             }
+ 
++            t.traceBegin("FreeformService");
++            mSystemServiceManager.startService(FreeformService.class);
++            t.traceEnd();
++
+             if (!isWatch) {
+                 t.traceBegin("StartPruneInstantAppsJobService");
+                 try {

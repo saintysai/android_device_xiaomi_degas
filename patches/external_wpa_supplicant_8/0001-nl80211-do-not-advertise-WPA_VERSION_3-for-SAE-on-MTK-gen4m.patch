@@ -1,6 +1,8 @@
+diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
+index e306102..18229ce 100644
 --- a/src/drivers/driver_nl80211.c
 +++ b/src/drivers/driver_nl80211.c
-@@ -3840,6 +3840,9 @@
+@@ -4016,6 +4016,9 @@ static int wpa_ver_supported(struct wpa_driver_nl80211_data *drv,
  	if (proto & WPA_PROTO_WPA)
  		ver |= NL80211_WPA_VERSION_1;
  	if (proto & WPA_PROTO_RSN) {
@@ -10,17 +12,19 @@
  		if (drv->chip_vendor_id != OUI_BRCM) {
  			/*
  			* NL80211_ATTR_SAE_PASSWORD is related and was added
-@@ -3853,6 +3856,7 @@
+@@ -4029,6 +4032,7 @@ static int wpa_ver_supported(struct wpa_driver_nl80211_data *drv,
  		} else {
  			ver |= NL80211_WPA_VERSION_2;
  		}
 +#endif
- 		
  	}
  
+ 	return ver;
+diff --git a/wpa_supplicant/Android.bp b/wpa_supplicant/Android.bp
+index 5ed2384..0aa4c7f 100644
 --- a/wpa_supplicant/Android.bp
 +++ b/wpa_supplicant/Android.bp
-@@ -749,7 +749,10 @@
+@@ -760,7 +760,10 @@ cc_defaults {
          "-DCONFIG_DRIVER_NL80211",
          // Because the original Android.mk will call hostapd's Android.mk first and it
          // will make the flag share with wpa_supplicant, keep the original logic in hostapd.

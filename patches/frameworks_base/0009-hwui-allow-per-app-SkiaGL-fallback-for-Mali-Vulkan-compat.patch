@@ -1,5 +1,5 @@
 diff --git a/libs/hwui/Properties.cpp b/libs/hwui/Properties.cpp
-index 9cd7871..8126c36 100644
+index 5645f62..ffe8015 100644
 --- a/libs/hwui/Properties.cpp
 +++ b/libs/hwui/Properties.cpp
 @@ -16,6 +16,7 @@
@@ -10,10 +10,11 @@ index 9cd7871..8126c36 100644
  #include <android-base/properties.h>
  #include <com_android_graphics_hwui_flags.h>
  #include <cutils/compiler.h>
-@@ -213,13 +214,65 @@ ProfileType Properties::getProfileType() {
+@@ -208,6 +209,53 @@ ProfileType Properties::getProfileType() {
      return sProfileType;
  }
  
++#ifdef __ANDROID__
 +static bool matchesPackageEntry(const std::string& proc, const std::string& entry) {
 +    if (entry.empty()) {
 +        return false;
@@ -58,23 +59,37 @@ index 9cd7871..8126c36 100644
 +    }
 +    return false;
 +}
++#endif
 +
  RenderPipelineType Properties::peekRenderPipelineType() {
      // If sRenderPipelineType has been locked, just return the locked type immediately.
      if (sRenderPipelineType != RenderPipelineType::NotInitialized) {
-         return sRenderPipelineType;
-     }
--    bool useVulkan = use_vulkan().value_or(false);
--    std::string rendererProperty = base::GetProperty(PROPERTY_RENDERER, useVulkan ? "skiavk" : "skiagl");
-+    std::string rendererProperty = base::GetProperty(PROPERTY_RENDERER, "");
-+    if (rendererProperty.empty()) {
-+        bool useVulkan = use_vulkan().value_or(false);
-+        if (useVulkan && shouldForceSkiaGLForProcess()) {
+@@ -222,6 +270,9 @@ RenderPipelineType Properties::peekRenderPipelineType() {
+         bool useVulkan = useVulkanSysprop.value_or(true);
+         if (!debugRenderer.empty()) {
+             useVulkan = (debugRenderer == "skiavk");
++        } else if (useVulkan && shouldForceSkiaGLForProcess()) {
 +            ALOGI("HWUI: forcing SkiaGL fallback for Vulkan-incompatible process");
 +            return RenderPipelineType::SkiaGL;
+         }
+ 
+         bool explicitlyRequested = (useVulkanSysprop.has_value() && useVulkanSysprop.value()) ||
+@@ -244,9 +295,15 @@ RenderPipelineType Properties::peekRenderPipelineType() {
+         }
+         return RenderPipelineType::SkiaGL;
+     } else {
+-        bool useVulkan = use_vulkan().value_or(false);
+-        std::string rendererProperty =
+-                base::GetProperty(PROPERTY_RENDERER, useVulkan ? "skiavk" : "skiagl");
++        std::string rendererProperty = base::GetProperty(PROPERTY_RENDERER, "");
++        if (rendererProperty.empty()) {
++            bool useVulkan = use_vulkan().value_or(false);
++            if (useVulkan && shouldForceSkiaGLForProcess()) {
++                ALOGI("HWUI: forcing SkiaGL fallback for Vulkan-incompatible process");
++                return RenderPipelineType::SkiaGL;
++            }
++            rendererProperty = useVulkan ? "skiavk" : "skiagl";
 +        }
-+        rendererProperty = useVulkan ? "skiavk" : "skiagl";
-+    }
-     if (rendererProperty == "skiavk") {
-         return RenderPipelineType::SkiaVulkan;
-     }
+         if (rendererProperty == "skiavk") {
+             return RenderPipelineType::SkiaVulkan;
+         }
