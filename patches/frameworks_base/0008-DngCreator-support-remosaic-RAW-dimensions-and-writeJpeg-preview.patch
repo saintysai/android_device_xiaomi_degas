@@ -1,8 +1,12 @@
 diff --git a/core/java/android/hardware/camera2/DngCreator.java b/core/java/android/hardware/camera2/DngCreator.java
-index 1ae2fe1..48d6a72 100644
+index 1ae2fe182..dcaf8af6d 100644
 --- a/core/java/android/hardware/camera2/DngCreator.java
 +++ b/core/java/android/hardware/camera2/DngCreator.java
-@@ -19,6 +19,7 @@ package android.hardware.camera2;
+@@ -16,9 +16,11 @@
+ 
+ package android.hardware.camera2;
+ 
++import android.annotation.Hide;
  import android.annotation.IntRange;
  import android.annotation.NonNull;
  import android.graphics.Bitmap;
@@ -10,15 +14,14 @@ index 1ae2fe1..48d6a72 100644
  import android.graphics.Color;
  import android.graphics.ImageFormat;
  import android.hardware.camera2.impl.CameraMetadataNative;
-@@ -245,6 +246,70 @@ public final class DngCreator implements AutoCloseable {
+@@ -245,6 +247,69 @@ public final class DngCreator implements AutoCloseable {
          return this;
      }
  
 +    /**
 +     * Set the thumbnail image from a JPEG-encoded buffer (Xiaomi MiuiCamera compatibility).
-+     *
-+     * @hide
 +     */
++    @Hide
 +    @NonNull
 +    public DngCreator writeJpeg(int width, int height, ByteBuffer jpegBuffer) {
 +        if (jpegBuffer == null || jpegBuffer.remaining() <= 0) {
@@ -82,7 +85,7 @@ index 1ae2fe1..48d6a72 100644
       * Set image location metadata.
       *
 diff --git a/core/jni/android_hardware_camera2_DngCreator.cpp b/core/jni/android_hardware_camera2_DngCreator.cpp
-index 3c62c08..a15c019 100644
+index 3c62c08fa..a15c0192d 100644
 --- a/core/jni/android_hardware_camera2_DngCreator.cpp
 +++ b/core/jni/android_hardware_camera2_DngCreator.cpp
 @@ -847,13 +847,18 @@ static bool isMaximumResolutionModeImage(const CameraMetadata& characteristics,
