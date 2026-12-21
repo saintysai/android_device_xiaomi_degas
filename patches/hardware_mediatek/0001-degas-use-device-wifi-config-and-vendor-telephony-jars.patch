@@ -1,0 +1,41 @@
+diff --git a/frameworks/telecom-common/Android.bp b/frameworks/telecom-common/Android.bp
+index 9251b6c..2813b38 100644
+--- a/frameworks/telecom-common/Android.bp
++++ b/frameworks/telecom-common/Android.bp
+@@ -6,6 +6,7 @@
+
+ java_library {
+     name: "mediatek-telecom-common",
++    enabled: false,
+     installable: true,
+     system_ext_specific: true,
+     use_generic_config: true,
+diff --git a/frameworks/telephony-common/Android.bp b/frameworks/telephony-common/Android.bp
+index dfc125e..8a04ba7 100644
+--- a/frameworks/telephony-common/Android.bp
++++ b/frameworks/telephony-common/Android.bp
+@@ -6,6 +6,7 @@
+
+ java_library {
+     name: "mediatek-telephony-common",
++    enabled: false,
+     installable: true,
+     system_ext_specific: true,
+     use_generic_config: true,
+diff --git a/wlan/config/Android.bp b/wlan/config/Android.bp
+index 2dd1e64..4f20ada 100644
+--- a/wlan/config/Android.bp
++++ b/wlan/config/Android.bp
+@@ -3,12 +3,3 @@
+ // SPDX-License-Identifier: Apache-2.0
+ //
+
+-prebuilt_etc {
+-    name: "wpa_supplicant.conf",
+-    src: "wpa_supplicant.conf",
+-    relative_install_path: "wifi",
+-    vendor: true,
+-    licenses: [
+-        "external_wpa_supplicant_8_license",
+-    ],
+-}
