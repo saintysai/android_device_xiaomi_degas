@@ -1455,7 +1455,6 @@ vendor/etc/wifi/p2p_supplicant_overlay.conf
 vendor/etc/wifi/wpa_supplicant_overlay.conf
 vendor/firmware/txpowerctrl.cfg
 vendor/firmware/wifi.cfg
-vendor/lib64/libwifi-hal.so:vendor/lib64/libwifi-hal-mtk.so;FIX_SONAME
 
 # Touchscreen firmware
 vendor/firmware/gt9895_cfg_6897v01.bin

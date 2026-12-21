@@ -20,6 +20,7 @@ PATCH_ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 PATCHES=(
     "required|external/wpa_supplicant_8|external_wpa_supplicant_8/0001-nl80211-do-not-advertise-WPA_VERSION_3-for-SAE-on-MTK-gen4m.patch"
+    "required|hardware/mediatek|hardware_mediatek/0001-wlan-drop-wpa_supplicant.conf-provided-by-device.patch"
     "required|frameworks/opt/telephony|frameworks_opt_telephony/0001-UiccPort-set-isEs10-for-ISD-R-logical-channel-APDUs.patch"
     "required|frameworks/native|frameworks_native/0001-Scheduler-do-not-resync-hw-vsync-on-a-powered-off-display.patch"
     "required|frameworks/native|frameworks_native/0002-SurfaceFlinger-do-not-mode-set-a-powered-off-display.patch"

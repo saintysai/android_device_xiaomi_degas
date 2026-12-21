@@ -8,6 +8,5 @@ prebuilt_etc {
     src: "wpa_supplicant.conf",
     filename: "wpa_supplicant.conf",
     sub_dir: "wifi",
-    overrides: ["wpa_supplicant.conf"],
     vendor: true,
 }
