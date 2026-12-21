@@ -28,7 +28,11 @@
 #include <thread>
 #include <vector>
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-parameter"
 #include "UdfpsHandler.h"
+#pragma clang diagnostic pop
+
 #include "mi_disp.h"
 #include "xiaomi_touch.h"
 
