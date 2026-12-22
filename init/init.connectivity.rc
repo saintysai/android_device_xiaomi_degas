@@ -27,7 +27,7 @@ service conninfra_loader /vendor/bin/conninfra_loader
     group system
     oneshot
 
-# Wi-Fi NVRAM helper (stock vendor/etc/init/wlan_assistant.rc)
+# Wi-Fi NVRAM helper
 service wlan_assistant /vendor/bin/wlan_assistant
     class main
     user wifi

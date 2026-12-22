@@ -10,7 +10,6 @@ import android.service.quicksettings.TileService
 import com.xiaomi.settings.R
 
 class TouchPollingTileService : TileService() {
-
     override fun onTileAdded() {
         super.onTileAdded()
         updateTile()

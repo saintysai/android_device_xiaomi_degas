@@ -27,7 +27,6 @@ class XiaomiSettingsFragment :
     SettingsBasePreferenceFragment(),
     Preference.OnPreferenceChangeListener,
     Preference.OnPreferenceClickListener {
-
     private var aodBrightnessPref: ListPreference? = null
     private var trueTonePref: SwitchPreferenceCompat? = null
     private var thermalProfilePref: ListPreference? = null

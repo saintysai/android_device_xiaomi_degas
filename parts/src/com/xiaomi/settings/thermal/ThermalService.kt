@@ -103,7 +103,6 @@ class ThermalService : Service() {
             apply(force = true)
             ThermalController.requestTileSync(this)
         }
-        // Re-assert once after boot in case mi_thermald finishes arming its inotify watch late.
         workerHandler.postDelayed({ apply(force = true) }, BOOT_REASSERT_DELAY_MS)
     }
 

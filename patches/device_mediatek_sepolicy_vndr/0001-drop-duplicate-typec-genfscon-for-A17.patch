@@ -3,14 +3,6 @@ From: saiquer <85092544+saiquer@users.noreply.github.com>
 Date: Thu, 19 Nov 2026 09:04:00 +0000
 Subject: [PATCH] sepolicy_vndr: drop duplicate /class/typec genfscon for A17
 
-Android 17 plat_sepolicy_genfs_202604.cil labels /sys/class/typec as
-sysfs_typec, conflicting with genfscon sysfs /class/typec sysfs_usb_nonplat.
-Drop the duplicate genfscon and allow mtk_hal_usb access to sysfs_typec.
----
- base/vendor/genfs_contexts | 1 -
- base/vendor/mtk_hal_usb.te | 4 ++++
- 2 files changed, 4 insertions(+), 1 deletion(-)
-
 diff --git a/base/vendor/genfs_contexts b/base/vendor/genfs_contexts
 index 9c3de9d..6ce96e3 100644
 --- a/base/vendor/genfs_contexts

@@ -1,7 +1,5 @@
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<!-- MIUI ADD: Adapt_MIUIAdaptFrame -->
 <displayConfiguration>
-    <!-- Global Brightness-Nit mapping -->
     <screenBrightnessMap>
         <point>
             <value>0.000854597</value>
@@ -24,26 +22,15 @@
             <nits>4500.0</nits>
         </point>
     </screenBrightnessMap>
-    <!-- root node for HBM-->
     <highBrightnessMode enabled="true">
-        <!-- Transition point brightness from normal to HBM mode -->
         <transitionPoint>0.499938</transitionPoint>
-        <!-- Minimum lux to enter HBM -->
         <minimumLux>5882</minimumLux>
-        <!-- Time limitation for HBM-->
         <timing>
             <timeWindowSecs>1800</timeWindowSecs>
             <timeMaxSecs>300</timeMaxSecs>
             <timeMinSecs>60</timeMinSecs>
         </timing>
-        <!--Refresh rate limitation when the device is in HBM -->
-        <!-- <refreshRate>
-            <minimum>0</minimum>
-            <maximum>0</maximum>
-        </refreshRate> -->
-        <!-- Thermal limitation for HBM -->
         <thermalStatusLimit>critical</thermalStatusLimit>
-        <!-- Low power mode limitation for HBM -->
         <allowInLowPowerMode>true</allowInLowPowerMode>
         <minimumHdrPercentOfScreen>0</minimumHdrPercentOfScreen>
         <sdrHdrRatioMap>
@@ -60,4 +47,3 @@
     <ambientLightHorizonLong>1500</ambientLightHorizonLong>
     <ambientLightHorizonShort>1000</ambientLightHorizonShort>
 </displayConfiguration>
-<!-- END Adapt_MIUIAdaptFrame -->

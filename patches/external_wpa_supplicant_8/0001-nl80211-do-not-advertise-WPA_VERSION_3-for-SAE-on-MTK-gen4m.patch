@@ -1,12 +1,6 @@
 From: Mikhail Mlhcnn <mikhail@advnirr.org>
 Subject: [PATCH] nl80211: do not advertise WPA_VERSION_3 for SAE on MTK gen4m
 
-MediaTek gen4m driver (MT6897) fails to parse NL80211_WPA_VERSION_3 in
-connect requests, dropping the AKM suite and rejecting WPA3/WPA3-transition
-APs with status 16. Guard VERSION_3 advertisement in wpa_ver_supported()
-behind CONFIG_DRIVER_NL80211_MTK and wire board_wlan_mtk_gen4m into
-wpa_supplicant/Android.bp (rebased for Android 17 / lineage-24.0).
-
 diff --git a/src/drivers/driver_nl80211.c b/src/drivers/driver_nl80211.c
 index af544ab..b35de03 100644
 --- a/src/drivers/driver_nl80211.c

@@ -10,7 +10,6 @@ import android.service.quicksettings.TileService
 import com.xiaomi.settings.thermal.ThermalController.ThermalProfile
 
 class ThermalTileService : TileService() {
-
     override fun onTileAdded() {
         super.onTileAdded()
         updateTile()

@@ -89,8 +89,6 @@ int32_t NormalizeVbusToUv(int32_t raw) {
     return static_cast<int32_t>(uv);
 }
 
-// Both sc8541_charger (cp_ibus) and Xiaomi's mtk_charger_framework (usb/*_current_now)
-// report mA on degas; accept either mA or uA if a kernel update changes units.
 int32_t NormalizeIbusToUa(int32_t raw) {
     if (raw <= 0) {
         return 0;

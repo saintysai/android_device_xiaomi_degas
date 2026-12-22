@@ -1,5 +1,3 @@
-#change partition permission
-# UFS only
 /dev/block/sda                                   0660    root    system
 /dev/block/sdb                                   0660    root    system
 /dev/block/sdc                                   0660    root    system
@@ -96,9 +94,6 @@
 # Mali node
 /dev/mali0                0666   system     graphics
 
-# Change DMA_HEAP deice permission
-#     refs: /system/core/rootdir/uevent.rc
-#           /dev/dma_heap/system      0444   system     system
 /dev/dma_heap/mtk_mm                        0444   system     system
 /dev/dma_heap/mtk_mm-uncached               0444   system     system
 /dev/dma_heap/mtk_svp_page-uncached                 0444   system     system
@@ -130,7 +125,6 @@
 /dev/elliptic0            0644   system     system
 /dev/elliptic1            0644   system     system
 
-# Rules present in stock vendor/etc/ueventd.rc and missing here
 /dev/ccu*                 0660   system     camera
 /dev/mtk_aov              0660   camera     system
 /dev/stpwmt               0660   system     system

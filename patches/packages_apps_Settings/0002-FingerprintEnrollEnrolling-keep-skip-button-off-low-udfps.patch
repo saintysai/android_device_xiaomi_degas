@@ -2,7 +2,7 @@ diff --git a/src/com/android/settings/biometrics/fingerprint/FingerprintEnrollEn
 index d438484..12417de 100644
 --- a/src/com/android/settings/biometrics/fingerprint/FingerprintEnrollEnrolling.java
 +++ b/src/com/android/settings/biometrics/fingerprint/FingerprintEnrollEnrolling.java
-@@ -307,22 +307,34 @@ public class FingerprintEnrollEnrolling extends BiometricsEnrollEnrolling {
+@@ -307,22 +307,32 @@ public class FingerprintEnrollEnrolling extends BiometricsEnrollEnrolling {
  
          if (mCanAssumeUdfps) {
              final LinearLayout buttonContainer = mFooterBarMixin.getButtonContainer();
@@ -18,8 +18,6 @@ index d438484..12417de 100644
 -                            final LayoutParams lp = secondaryButtonView.getLayoutParams();
 +            if (buttonContainer != null && startAlign) {
 +                final Runnable alignSkipButton = () -> {
-+                    // Keep the button clear of low-positioned sensors even when GLIF Expressive
-+                    // FooterBarMixin recalculates button widths.
 +                    buttonContainer.setBackgroundColor(Color.TRANSPARENT);
 +                    buttonContainer.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
 +                    final Button secondaryButtonView =

@@ -1,13 +1,6 @@
 From: saiquer <85092544+saiquer@users.noreply.github.com>
 Subject: [PATCH] Settings: fix per-subId TD-SCDMA check and GSM LTE entry selection
 
-- Use CarrierConfigCache.getConfigForSubId(telephonyManager.getSubscriptionId())
-  in MobileNetworkUtils.isTdscdmaSupported() so dual-SIM devices read the target
-  subscription's CarrierConfig instead of default data subId.
-- Avoid selecting NETWORK_MODE_LTE_CDMA_EVDO_GSM_WCDMA on non-CDMA GSM devices
-  in EnabledNetworkModePreferenceController; select NETWORK_MODE_LTE_GSM_WCDMA
-  so MediaTek mtkfusionrild accepts user network mode writes cleanly.
-
 diff --git a/src/com/android/settings/network/telephony/EnabledNetworkModePreferenceController.java b/src/com/android/settings/network/telephony/EnabledNetworkModePreferenceController.java
 index 58962bb..2c41382 100644
 --- a/src/com/android/settings/network/telephony/EnabledNetworkModePreferenceController.java

@@ -79,7 +79,6 @@ object TouchFeatureWrapper {
         transact(TRANSACTION_GET_MODE_MIN_VALUE, touchId, mode)
 
     fun modeReset(touchId: Int, mode: Int): Boolean {
-        // xiaomi_touch_reset_mode(0) loops across modes 0..30 and wipes FOD, DT2W, and report rate.
         if (mode == MODE_TOUCH_GAME_MODE) {
             Log.w(TAG, "Refusing modeReset on MODE_TOUCH_GAME_MODE")
             return false

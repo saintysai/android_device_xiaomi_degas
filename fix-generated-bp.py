@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Post-process the generated vendor makefiles.
-
-extract-utils names a module after the file, so the per-sensor camera tuning
-databases all collide ("module ISP_param.db already defined"). Soong installs by
-filename + sub_dir, not by module name, so the modules can simply be renamed
-uniquely. This has to be re-run after every ./extract-files.py - it is the one
-fix-up that cannot be expressed in proprietary-files.txt.
-"""
 import re
 import sys
 from pathlib import Path
@@ -24,7 +16,6 @@ for block in blocks:
     sub = re.search(r'sub_dir: "([^"]+)"', block)
     if not name or not sub or name.group(1) not in DUPES:
         continue
-    # .../tuning_DB/<sensor>/mt6897 -> <sensor>
     tag = sub.group(1).split('/')[-2]
     new = '%s_%s' % (name.group(1).replace('.', '_'), tag)
     bp = bp.replace(block, block.replace('name: "%s"' % name.group(1),

@@ -25,7 +25,6 @@ object TouchTuningController {
 
     data class ModeRange(val min: Int, val max: Int, val def: Int)
 
-    // Verified factory defaults from degas dtbo xiaomi_touch@0 node.
     private val FALLBACK_RANGES =
         mapOf(
             TouchFeatureWrapper.MODE_TOUCH_UP_THRESHOLD to ModeRange(0, 4, 3),
@@ -94,7 +93,6 @@ object TouchTuningController {
         val enabled = isGameModeEnabled(context)
         if (DEBUG) Log.d(TAG, "apply gameMode=$enabled")
         if (!enabled) {
-            // Never call modeReset(0, 0); set MODE_TOUCH_GAME_MODE to 0 directly.
             TouchFeatureWrapper.setModeValue(
                 TouchFeatureWrapper.TOUCH_ID_PRIMARY,
                 TouchFeatureWrapper.MODE_TOUCH_GAME_MODE,
@@ -114,7 +112,6 @@ object TouchTuningController {
 
     fun applyResetDefaults(context: Context) {
         if (DEBUG) Log.d(TAG, "applyResetDefaults")
-        // Only reset individual tuning modes (2, 3, 7); never mode 0.
         TouchFeatureWrapper.modeReset(
             TouchFeatureWrapper.TOUCH_ID_PRIMARY,
             TouchFeatureWrapper.MODE_TOUCH_UP_THRESHOLD,

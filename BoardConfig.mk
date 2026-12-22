@@ -19,10 +19,7 @@ TARGET_NO_BOOTLOADER := true
 # Display
 TARGET_SCREEN_DENSITY := 480
 
-# Run HWUI on Vulkan (emits ro.hwui.use_vulkan, which the build otherwise leaves
-# empty = GL). Pairs with debug.renderengine.backend=skiavk in vendor.prop: with
-# BOTH on Vulkan the notification shade's blur fits the 144Hz frame budget
-# (12% janky frames vs 26% on GL) - measurement table in vendor.prop.
+# Run HWUI on Vulkan
 TARGET_USES_VULKAN := true
 
 # HIDL
@@ -155,7 +152,6 @@ endif
 ifneq ($(wildcard vendor/xiaomi/degas-dolby/codec/sepolicy/vendor),)
 BOARD_SEPOLICY_DIRS += vendor/xiaomi/degas-dolby/codec/sepolicy/vendor
 endif
-# Xiaomi charging stack, only when the lane is staged (it lives outside this repository).
 ifneq ($(wildcard vendor/xiaomi/degas-charge/sepolicy/vendor),)
 BOARD_SEPOLICY_DIRS += vendor/xiaomi/degas-charge/sepolicy/vendor
 endif
@@ -182,7 +178,6 @@ BOARD_AVB_VBMETA_VENDOR_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
 BOARD_AVB_VBMETA_VENDOR_ROLLBACK_INDEX_LOCATION := 4
 BOARD_MOVE_GSI_AVB_KEYS_TO_VENDOR_BOOT := true
 
-# Using sha256 for dm-verity partitions.
 BOARD_AVB_SYSTEM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 BOARD_AVB_SYSTEM_OTHER_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 BOARD_AVB_SYSTEM_EXT_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
@@ -213,16 +208,10 @@ WIFI_FEATURE_HOSTAPD_11AX := true
 WIFI_FEATURE_SUPPLICANT_11AX := true
 WPA_SUPPLICANT_VERSION := VER_0_8_X
 
-# Inherit the proprietary files (optional so Phase 1 `m vendorbootimage` builds
-# cleanly before vendor blobs are extracted; required for Phase 2 full ROM).
+# Inherit the proprietary files
 -include vendor/xiaomi/degas/BoardConfigVendor.mk
 
-# Allow ELF prebuilts in PRODUCT_COPY_FILES (restored vendor blobs)
+# Allow ELF prebuilts in PRODUCT_COPY_FILES
 BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
 
-# gen4m cannot parse NL80211_WPA_VERSION_3 in connect (breaks WPA3/SAE);
-# needs the CONFIG_DRIVER_NL80211_MTK exemption in our wpa_supplicant fork.
-# The namespace MUST be wpa_supplicant_8: the wpa_supplicant/nl80211_driver
-# variable only feeds wpa_supplicant_cflags_defaults, which no module uses, so
-# the guard silently never reaches the vendor supplicant binary.
 $(call soong_config_set_bool,wpa_supplicant_8,board_wlan_mtk_gen4m,true)

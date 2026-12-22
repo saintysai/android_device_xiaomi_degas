@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Apply, check, or revert Android 17 out-of-tree patches for Xiaomi 14T (degas).
 set -euo pipefail
 
 MODE="${1:---apply}"
@@ -19,8 +18,6 @@ esac
 TOP="$(realpath "$TOP")"
 PATCH_ROOT="$(cd "$(dirname "$0")" && pwd)"
 
-# Format: "tier|target_repo|relative_patch_path"
-# tier: required (hardware/build breakage if missing) or optional (UI/ROM-dependent)
 PATCHES=(
     "required|hardware/mediatek|hardware_mediatek/0001-drop-duplicate-mediatek-audio-service.patch"
     "required|hardware/mediatek|hardware_mediatek/0002-usb-gadget-do-not-link-nonexistent-mass_storage-on-mtp.patch"

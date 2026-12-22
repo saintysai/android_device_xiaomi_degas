@@ -36,7 +36,6 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
-
     data class AppEntry(
         val packageName: String,
         val label: String,
@@ -247,7 +246,6 @@ class PerAppThermalFragment : Fragment(R.layout.fragment_per_app_thermal) {
     private class AppListAdapter(
         private val onClick: (AppEntry) -> Unit,
     ) : ListAdapter<AppEntry, AppListAdapter.ViewHolder>(DIFF_CALLBACK) {
-
         class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
             val icon: ImageView = view.findViewById(R.id.app_icon)
             val label: TextView = view.findViewById(R.id.app_label)

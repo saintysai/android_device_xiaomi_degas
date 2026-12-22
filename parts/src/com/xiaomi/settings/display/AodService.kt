@@ -169,8 +169,6 @@ class AodService : Service() {
             write(DOZE_BRIGHTNESS_LBM)
             return
         }
-        // On fresh doze entry the driver caches doze_brightness=1 and drops redundant writes of 1;
-        // stepping through LBM (2) forces the panel to emit the HBM (1) DSI command.
         write(DOZE_BRIGHTNESS_LBM)
         workerHandler.postDelayed(
             {

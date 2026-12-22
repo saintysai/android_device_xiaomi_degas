@@ -210,9 +210,6 @@ vendor/lib64/libbt-vendor.so
 
 # Bluetooth (A2DP)
 vendor/lib64/vendor.mediatek.hardware.bluetooth.audio-V1-ndk.so
-# Built from source by hardware/mediatek/interfaces/hardware/bluetooth/audio
-# vendor/lib64/vendor.mediatek.hardware.bluetooth.audio@2.1.so
-# vendor/lib64/vendor.mediatek.hardware.bluetooth.audio@2.2.so
 
 # Camera
 odm/lib64/camera/plugins/com.xiaomi.plugin.arcsoftsr.so
@@ -671,8 +668,6 @@ vendor/lib64/vendor.mediatek.hardware.camera.frhandler@1.0.so
 vendor/lib64/vendor.mediatek.hardware.camera.isphal-V1-ndk.so
 vendor/lib64/vendor.mediatek.hardware.camera.postproc@1.0.so
 vendor/lib64/vendor.mediatek.hardware.camera.security@1.0.so
-# Built from source by hardware/mediatek/interfaces/hardware/mtkpower/aidl (vendor_available: true)
-# vendor/lib64/vendor.mediatek.hardware.mtkpower-V1-ndk.so
 vendor/lib64/vendor.xiaomi.hardware.bgservice@1.0.so
 
 # Camera (Configs)
@@ -947,7 +942,7 @@ odm/lib64/hw/fingerprint.goodix_fod.so:odm/lib64/hw/fingerprint.goodix_fod.defau
 odm/lib64/libgf_hal.so
 vendor/lib64/vendor.xiaomi.hardware.fx.tunnel-V1-ndk.so
 
-# Face unlock (Xiaomi mifaced, android.hardware.biometrics.face AIDL v3)
+# Face unlock
 vendor/bin/hw/mifaced
 vendor/lib64/libcamera2ndk_vendor.so:vendor/lib64/libcamera2ndk_vendor-v34.so;FIX_SONAME
 vendor/lib64/libmiface.so
@@ -1389,9 +1384,6 @@ vendor/lib64/vendor.mediatek.hardware.videotelephony-V1-ndk.so;MODULE_SUFFIX=-ve
 
 # Sensors
 vendor/etc/elliptic_sensor.xml
-# vendor/etc/sensors/hals.conf is deliberately NOT extracted: we ship our own
-# copy from configs/sensors/ so that sensors.udfps.degas.so is listed. Do not
-# add it back - a re-extract would silently drop UDFPS-in-AOD.
 vendor/firmware/remoteproc_scp
 vendor/lib64/hw/android.hardware.sensors@2.X-subhal-mediatek.so
 vendor/lib64/hw/sensors.elliptic@2.0.so
@@ -1399,11 +1391,6 @@ vendor/lib64/hw/sensors.mediatek.V2.0.so;SYMLINK=vendor/lib64/hw/sensors.mt6897.
 vendor/lib64/libhfmanager.so
 vendor/lib64/libksensor.so
 vendor/lib64/libnotifyaudiohal.so;FIX_SONAME
-# Declared in vendor/etc/sensors/hals.conf but was never extracted, so the
-# multihal silently loaded one sub-HAL short. It provides xiaomi.sensor.
-# large_area_detect only - NOT xiaomi.sensor.fod, which comes from the MediaTek
-# sub-HAL. Keep it for completeness, but note its palm/hand-detect input node
-# handdet_status does not exist on this kernel, so the sensor never fires.
 vendor/lib64/sensors.touch.detect.so
 
 # Sensors (Citsensor)
@@ -1417,30 +1404,6 @@ odm/etc/vintf/manifest/vendor.xiaomi.sensor.citsensorservice.aidl.xml
 odm/lib64/libclient2slpi.notifier.so
 vendor/lib64/libhfmanagerwrapper.so
 vendor/lib64/vendor.xiaomi.sensor.citsensorservice-V1-ndk.so
-
-# Tether Offload - DELIBERATELY NOT SHIPPED, do not re-add.
-#
-# The vendor HAL mishandles a change of upstream interface. Android hands it
-# the new upstream and it answers
-#     setUpstreamParameters(, 0.0.0.0, 0.0.0.0, []) failed with
-#     IllegalArgumentException: Invalid interface name
-# and then keeps accounting against the *previous* ccmni while the current
-# upstream is a different one. Tethered traffic is then steered into a stale
-# path: UDP is lost outright, TCP survives only on retransmits (a DNS query
-# that takes 31 ms to the phone itself took 7.8 s through it), while ICMP -
-# which does not take the offload path - stays fine. Confirmed on a tester's
-# device 2026-08-10 and cured there by Settings.Global tether_offload_disabled.
-# Only reproducible when the modem switches PDN, which is why it never showed
-# up on the developer's own SIM.
-#
-# We drop the manifest entry too, not just the binary: with the HAL undeclared
-# OffloadController's waitForDeclaredService() returns immediately instead of
-# blocking. The AOSP BPF offload is untouched and still carries the traffic,
-# so this costs no measurable CPU.
-#
-# vendor/bin/hw/tetheroffloadservice
-# vendor/etc/init/android.hardware.tetheroffload-V1-service.rc
-# vendor/etc/vintf/manifest/android.hardware.tetheroffload-V1-service.xml
 
 # Touchscreen firmware
 
@@ -1499,9 +1462,6 @@ vendor/firmware/aw8697_rtp_1.bin
 # Wifi
 vendor/bin/wlan_assistant
 vendor/etc/init/init.wlan_drv.rc
-# Installed by hardware/mediatek/wlan/wlan_assistant (init_rc); the stock
-# copy would be a second rule for the same file.
-# vendor/etc/init/wlan_assistant.rc
 vendor/etc/wifi/p2p_supplicant_overlay.conf
 vendor/etc/wifi/wpa_supplicant.conf
 vendor/etc/wifi/wpa_supplicant_overlay.conf
@@ -1509,11 +1469,7 @@ vendor/firmware/txpowerctrl.cfg
 vendor/firmware/wifi.cfg
 vendor/lib64/libwifi-hal.so:vendor/lib64/libwifi-hal-mtk.so;FIX_SONAME
 
-# ============================================================
-# degas-specific blobs (Phase B)
-# ============================================================
-
-# Touchscreen firmware (degas Goodix GT9895)
+# Touchscreen firmware
 vendor/firmware/gt9895_cfg_6897v01.bin
 vendor/firmware/gt9895_firmware_6897v01.bin
 
@@ -1612,8 +1568,6 @@ odm/etc/camera/129_LeicaVivid.png
 odm/etc/camera/130_LeicaNatural.png
 odm/etc/camera/131_MonochromeTrue.png
 odm/etc/camera/132_MonochromeHighContrast.png
-# Replaced by Leica I Model A video LUT (vendor/xiaomi/miuicamera)
-# odm/etc/camera/133_MonochromeBrown.png
 odm/etc/camera/134_MonochromeBlue.png
 odm/etc/camera/135_Classical.png
 odm/etc/camera/136_Filene.png
@@ -2056,7 +2010,7 @@ odm/etc/camera/xiaomi/watermark/ic_wp_wuhan.webp
 odm/etc/camera/xiaomi/watermark/ic_wp_zhang_jia_jie.webp
 odm/etc/camera/xiaomi/watermark/noise_logo.png
 
-# Camera DataSet (degas sensor tuning DBs)
+# Camera DataSet
 odm/bin/crossbuild/DataSet/SQLiteModule/db/tuning_DB/default_sensor/mt6897/ISP_mapping.db;SYMLINK=odm/bin/crossbuild/DataSet/SQLiteModule/db/tuning_DB/default_sensor/ISP_mapping.db;MAKE_COPY_RULE_ONLY
 odm/bin/crossbuild/DataSet/SQLiteModule/db/tuning_DB/default_sensor/mt6897/ISP_param.db;SYMLINK=odm/bin/crossbuild/DataSet/SQLiteModule/db/tuning_DB/default_sensor/ISP_param.db;MAKE_COPY_RULE_ONLY
 odm/bin/crossbuild/DataSet/SQLiteModule/db/tuning_DB/degasimx906wide_mipi_raw/mt6897/ISP_mapping.db;SYMLINK=odm/bin/crossbuild/DataSet/SQLiteModule/db/tuning_DB/degasimx906wide_mipi_raw/ISP_mapping.db;MAKE_COPY_RULE_ONLY
@@ -2158,14 +2112,6 @@ vendor/etc/camera/ldc/libwa_widelens_undistort.so
 vendor/etc/camera/mt6897/gma_custom.xml:vendor/etc/camera/mt6897/gma_custom.txt;SYMLINK=vendor/etc/camera/mt6897/gma_custom.xml
 vendor/etc/camera/mt6985/gma_custom.xml:vendor/etc/camera/mt6985/gma_custom.txt;SYMLINK=vendor/etc/camera/mt6985/gma_custom.xml
 vendor/etc/camera/mt6989/gma_custom.xml:vendor/etc/camera/mt6989/gma_custom.txt;SYMLINK=vendor/etc/camera/mt6989/gma_custom.xml
-
-# ============================================================================
-# Reverse-diff restore (2026-07-24): blobs present in the vendor repo but
-# absent from this list. Folded back so a clean re-extract reproduces them.
-# Excluded: source-built collisions (mtkpower@*, displayfeature@1.0,
-# fx.tunnel@1.0) and the touchfeature vintf fragment (shipped via
-# ODM_MANIFEST_FILES in BoardConfigVendor, not as a blob).
-# ============================================================================
 
 # Firmware
 odm/firmware/Conf_MultipleTest.ini
@@ -3029,7 +2975,6 @@ vendor/firmware/vib_173/98_nfcCardSlow_RTP.bin
 vendor/firmware/vib_173/99_POCO_RTP.bin
 vendor/firmware/vib_173/9_ringTone4_P_RTP.bin
 
-# Camera sensor IdxMgr/tuning + mtkcam siblings (mt6897/ needs /vendor/lib64 symlink)
 vendor/lib64/mt6897/duchampgc16b3front_mipi_raw_IdxMgr.so;SYMLINK=vendor/lib64/duchampgc16b3front_mipi_raw_IdxMgr.so
 vendor/lib64/mt6897/duchampgc16b3front_mipi_raw_tuning.so;SYMLINK=vendor/lib64/duchampgc16b3front_mipi_raw_tuning.so
 vendor/lib64/mt6897/duchampov08d10ultra_mipi_raw_2_IdxMgr.so;SYMLINK=vendor/lib64/duchampov08d10ultra_mipi_raw_2_IdxMgr.so
@@ -3053,7 +2998,6 @@ vendor/lib64/mt6897/libmtkcam_feature_utils.so;SYMLINK=vendor/lib64/libmtkcam_fe
 vendor/lib64/mt6897/libmtkcam_resourcedecision_custom.so;SYMLINK=vendor/lib64/libmtkcam_resourcedecision_custom.so
 vendor/lib64/mt6897/libmtkltm.so;SYMLINK=vendor/lib64/libmtkltm.so
 
-# Restored proprietary libs, configs and binaries
 odm/bin/hw/vendor.xiaomi.hw.touchfeature-service
 odm/bin/toucheventcheck
 odm/etc/dsi_n12a_36_02_0b_dsc_cmd_mi.xml
@@ -3182,29 +3126,12 @@ vendor/lib64/vendor.xiaomi.hardware.bgservice@1.0-impl.so
 vendor/lib64/vendor.xiaomi.hardware.quickcamera-V1-ndk_platform.so
 vendor/lib64/vendor.xiaomi.hw.touchfeature-V1-ndk.so;MODULE_SUFFIX=-vendor
 
-# Stock Wifi resource RRO overlays (prebuilt, keep signature)
+# Stock Wifi resource RRO overlays
 
-# MDLA models and the camera libs that reach them by hardcoded path:
-# invisible to every DT_NEEDED audit because they are opened by name at
-# runtime, so they were hand-pushed to the device and lost on every flash.
-# libHISCppAlgos needs the other two his_* to resolve newDISAlgo.
-# camera_extensions.xml + the impl jar are what makes the Night extension exist.
 odm/lib64/libHISCppAlgos.so
 odm/lib64/libhis_face_tracking.so
 odm/lib64/libhis_motion_tracker.so
 vendor/data/model/AIHDR.dla
-# Not installed: Soong rejects a '*' in a copied path (fsgen: "path may
-# not contain a glob"). These nine super-resolution models need another
-# install route before a complete ROM; vendor_boot does not contain them.
-# vendor/data/model/SR270*480.dla
-# vendor/data/model/SR288*640.dla
-# vendor/data/model/SR360*640.dla
-# vendor/data/model/SR376*896.dla
-# vendor/data/model/SR480*864.dla
-# vendor/data/model/SR486*864.dla
-# vendor/data/model/SR504*896.dla
-# vendor/data/model/SR540*960.dla
-# vendor/data/model/SR720*1280.dla
 vendor/data/model/mimemc_2x_1088p_pre.dla
 vendor/data/model/mimemc_2x_1088p_pro.dla
 vendor/data/model/mimemc_2x_1088p_q0.dla
@@ -3232,7 +3159,7 @@ vendor/lib64/libcom.xiaomi.hwadapter.postprocinterface.so;MODULE_SUFFIX=-vendor
 vendor/lib64/libcom.xiaomi.ionutils.so
 vendor/lib64/android.frameworks.displayservice@1.0.so
 
-# MiSys / HypSys vendor AIDL service (Leica Watermark persistence in /mnt/vendor/persist/camera)
+# MiSys / HypSys vendor AIDL service
 vendor/bin/hypsys_vendor
 vendor/bin/hw/vendor.xiaomi.hardware.misys.core-service
 vendor/etc/init/vendor.xiaomi.hardware.misys.core-service.rc

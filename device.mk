@@ -131,13 +131,10 @@ PRODUCT_VENDOR_LINKER_CONFIG_FRAGMENTS += \
 PRODUCT_PACKAGES += \
     fastbootd
 
-# Face unlock: stock libmiface expects the VNDK v34 native_handle_t ABI from
-# prebuilt libcamera2ndk_vendor, which links cameraservice AIDL V1 NDK libs.
 PRODUCT_PACKAGES += \
     android.frameworks.cameraservice.common-V1-ndk \
     android.frameworks.cameraservice.device-V1-ndk \
     android.frameworks.cameraservice.service-V1-ndk
-
 
 # Fingerprint
 PRODUCT_PACKAGES += \
@@ -193,7 +190,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init/init.recovery.mt6897.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.mt6897.rc
 
-# Input device config (goodix touch registers as virtual input)
+# Input device config
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/idc/goodix_ts.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/goodix_ts.idc
 
@@ -290,8 +287,6 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     xiaomi-telephony-stub
 
-# mediatek-telephony-common and mediatek-telecom-common are put on the
-# bootclasspath by hardware/mediatek/frameworks/mediatek-frameworks.mk.
 PRODUCT_BOOT_JARS += \
     xiaomi-telephony-stub
 
@@ -315,7 +310,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_AAPT_CONFIG := normal
 PRODUCT_AAPT_PREF_CONFIG := xxhdpi
 
-# Security patch level (OS3.0.306.0.WNEEUXM vendor SPL)
+# Security patch level
 BOOT_SECURITY_PATCH := 2026-08-01
 INIT_BOOT_SECURITY_PATCH := $(BOOT_SECURITY_PATCH)
 VENDOR_SECURITY_PATCH := $(BOOT_SECURITY_PATCH)
@@ -327,12 +322,9 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
    sensors.dynamic_sensor_hal
 
-# Supplies the one-shot wake sensor behind config_dozeUdfpsLongPressSensorType;
-# no hardware sensor reports a fingerprint press on this device.
 PRODUCT_PACKAGES += \
    sensors.udfps.degas
 
-# Ours, not the extracted blob, so that the sub-HAL above is listed.
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/sensors/hals.conf:$(TARGET_COPY_OUT_VENDOR)/etc/sensors/hals.conf
 
@@ -412,32 +404,22 @@ PRODUCT_PACKAGES += \
     android.hardware.wifi.direct.prebuilt.xml \
     android.hardware.wifi.passpoint.prebuilt.xml
 
-# Inherit the proprietary files (optional for Phase 1 `m vendorbootimage` bring-up;
-# required for Phase 2 full ROM builds).
+# Inherit the proprietary files
 $(call inherit-product-if-exists, vendor/xiaomi/degas/degas-vendor.mk)
 
-# MiuiCamera (stock camera app); its files live outside this repository.
 $(call inherit-product-if-exists, vendor/xiaomi/miuicamera/miuicamera.mk)
 
-# Spatial audio (stock spatializer effect, its data files and properties); the files live
-# outside this repository.
 $(call inherit-product-if-exists, vendor/xiaomi/degas-dolby/spatial/spatial.mk)
 
-# Dolby audio effect (stock libraries, DMS service, settings app).
 $(call inherit-product-if-exists, vendor/xiaomi/degas-dolby/fx/fx.mk)
 
-# Dolby decoders (stock Codec2 audio and Dolby Vision services).
-# Kept disabled for initial Android 17 (cnb) bring-up until Codec2 HIDL -v34 ABI
-# compatibility is audited against A17 libcodec2_vndk / libdolbyc2_shim.
 DEGAS_DOLBY_VISION := false
 DEGAS_DOLBY_VISION_ABI_REVIEWED := false
 $(call inherit-product-if-exists, vendor/xiaomi/degas-dolby/codec/codec.mk)
 
-# Xiaomi charging stack (micharge, batteryantiaging, charge_logger). The files live outside
-# this repository; the lane is skipped when it is not staged.
 $(call inherit-product-if-exists, vendor/xiaomi/degas-charge/charge.mk)
 
-# eSIM (eUICC + MEP + OpenEUICC privileged LPA)
+# eSIM
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.telephony.euicc.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.xml \
     frameworks/native/data/etc/android.hardware.telephony.euicc.mep.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/android.hardware.telephony.euicc.mep.xml

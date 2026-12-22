@@ -16,7 +16,6 @@ class TouchTuningFragment :
     SettingsBasePreferenceFragment(),
     Preference.OnPreferenceChangeListener,
     Preference.OnPreferenceClickListener {
-
     private var gameModeSwitch: MainSwitchPreference? = null
     private var upThresholdSlider: SliderPreference? = null
     private var toleranceSlider: SliderPreference? = null

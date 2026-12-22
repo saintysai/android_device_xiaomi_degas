@@ -3,17 +3,8 @@
 # SPDX-FileCopyrightText: The LineageOS Project
 # SPDX-License-Identifier: Apache-2.0
 #
-# Guards the one blob in vendor/xiaomi/degas that carries a hand edit which
-# extract-files.py cannot reproduce.
 #
-# Everything else survives a re-extract on its own: blob_fixups live in
-# extract-files.py, and FIX_SONAME / DISABLE_CHECKELF / PRESIGNED live in
-# proprietary-files.txt, all of which are checked in. Audited 2026-07-26 by
-# hashing all 2987 shipped blobs against the stock dump - 53 differed, 42 are
-# blob_fixup output, 5 are FIX_SONAME, 1 (the displayconfig XML) differs only in
-# comments, and 1 is the file below.
 #
-# Run it after every `./extract-files.py`, before building.
 
 import hashlib
 import sys
@@ -25,12 +16,7 @@ VENDOR = path.join(
     '..', '..', '..', 'vendor', 'xiaomi', 'degas', 'proprietary',
 )
 
-# ImsService.apk carries a smali edit that exports receivers Android 14+
-# refuses to register unexported. Without it com.mediatek.ims crash-loops and
-# takes the boot-time notification shade with it. A re-extract silently
-# restores the stock dex.
 IMS_SERVICE = 'system_ext/priv-app/ImsService/ImsService.apk'
-# Verified hashes from OS3.0.306.0.WNEEUXM (patched via blob-patches/ImsService).
 IMS_PATCHED_DEX_SHA1 = '0b3400a9408f60fd1b30b4dcc3a2be05117be5fb'
 IMS_PATCHED_DEX_SHA256 = '95a155d78c023a1ad09633fcd4bc520a910adef8640de0682eb60e630dead0d0'
 IMS_STOCK_DEX_SHA1 = '46b15a0842b66bf4b584095a58d13ad217152559'

@@ -9,7 +9,6 @@ import /vendor/etc/init/hw/init.project.rc
 import /vendor/etc/init/hw/init.sensor_2_0.rc
 
 on init
-    # increase sysctl_rmem_max and sysctl_wmem_max values to 2M
     write /proc/sys/net/core/wmem_max 8388608
     write /proc/sys/net/core/rmem_max 8388608
 
@@ -24,7 +23,6 @@ on charger
     chmod 0771 /mnt/vendor/nvcfg
     restorecon_recursive /mnt/vendor/nvcfg
 
-    # Permissions for System Server and daemons.
     chown system system /sys/power/state
     chown system system /sys/power/wakeup_count
     chown radio wakelock /sys/power/wake_lock
@@ -68,8 +66,6 @@ on post-fs-data
     chown system system /mnt/vendor/nvcfg/fg/old_fg_data
     chown system system /mnt/vendor/nvcfg/fg/car_tune_value
 
-    # create basic filesystem structure
-    # We chown/chmod /mnt/vendor/nvdata again so because mount is run as root + defaults
     chown root system /mnt/vendor/nvdata
     chmod 0771 /mnt/vendor/nvdata
     mkdir /mnt/vendor/nvdata/media 0771 media audio
@@ -84,7 +80,6 @@ on post-fs-data
     chown root system /data/vendor/camera_dump
     chmod 0771 /data/vendor/camera_dump
 
-    #XIAOMI: Create camera directory for calibration file --start
     mkdir /data/vendor/camera
     chown root system /data/vendor/camera
     chmod 0771 /data/vendor/camera
@@ -92,7 +87,6 @@ on post-fs-data
     mkdir /data/vendor/camera/offlinelog 0770 cameraserver audio
     # for skynet
     chmod 0666 /dev/camlog
-    #XIAOMI: Create camera directory for calibration file --end
 
     mkdir /data/vendor/camera
     chown root system /data/vendor/camera
@@ -118,13 +112,10 @@ on post-fs-data
     chown root system /data/vendor/flicker
     chmod 0771 /data/vendor/flicker
 
-    # Set SELinux security contexts on upgrade or policy update.
     restorecon_recursive /mnt/vendor/nvdata
 
-    #give system access to rfkill device node
     chmod 0660 /dev/rfkill
 
-    # create for muxd pts device node , to operate without root
     mkdir /dev/radio 0770 radio radio
 
     # create mdota to mount mcf_ota
@@ -246,10 +237,8 @@ on post-fs-data
     chmod 0660 /dev/drm_wv
     chown media system /dev/drm_wv
 
-    # ADD: Audio_DataWhale
     chown system audio /dev/xlog
     chmod 0666 /dev/xlog
-    # END Audio_DataWhale
 
 on early-boot
     chown root log /proc/ccci_sib
@@ -270,7 +259,6 @@ on boot
     symlink /sys/devices/platform/11f01000.i2c/i2c-5/5-0034/11f01000.i2c:mt6375@34:mtk-gauge /dev/gauge
 
     # Netlog tool
-    # change permissions about terminal
     chown root radio /proc/net/vlan/config
     chmod 0640 /proc/net/vlan/config
     chown root radio /proc/net/ip6_tables_matches
@@ -292,13 +280,10 @@ on boot
 
 # Mount mdota
 on property:ro.boot.slot_suffix=_a
-    # Set SELinux security contexts on upgrade or policy update.
     mount ext4 /dev/block/by-name/mcf_ota_a /mnt/vendor/mdota ro wait noatime
 
 on property:ro.boot.slot_suffix=_b
-    # Set SELinux security contexts on upgrade or policy update.
     mount ext4 /dev/block/by-name/mcf_ota_b /mnt/vendor/mdota ro wait noatime
 
-# reset mdmode when modem crash happens in ATM
 on property:vendor.mtk.md1.status=reset
     setprop persist.vendor.atm.mdmode normal

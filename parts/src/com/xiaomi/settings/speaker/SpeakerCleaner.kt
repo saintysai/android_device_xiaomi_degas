@@ -185,7 +185,6 @@ class SpeakerCleaner(private val context: Context) {
     private fun buildToneChunk(): ShortArray {
         val count = SAMPLE_RATE / CHUNKS_PER_SECOND
         val samples = ShortArray(count)
-        // Integer number of full cycles per chunk avoids phase clicks between writes.
         val cycles = round(TONE_FREQ_HZ / CHUNKS_PER_SECOND).coerceAtLeast(1.0)
         val twoPiCycles = 2.0 * PI * cycles / count
         for (i in 0 until count) {

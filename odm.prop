@@ -1,4 +1,4 @@
-# Charger (GL profile avoids regional charge throttling)
+# Charger
 persist.vendor.accelerate.charge=true
 persist.vendor.region.charger=GL
 
