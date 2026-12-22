@@ -22,9 +22,6 @@ TARGET_SCREEN_DENSITY := 480
 # Run HWUI on Vulkan
 TARGET_USES_VULKAN := true
 
-# Face Unlock
-TARGET_PROVIDES_FACE_UNLOCK_HAL := false
-
 # VINTF
 DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
     hardware/mediatek/vintf/mediatek_framework_compatibility_matrix.xml \
@@ -59,10 +56,10 @@ BOARD_MKBOOTIMG_ARGS += --tags_offset $(BOARD_KERNEL_TAGS_OFFSET)
 BOARD_MKBOOTIMG_ARGS += --dtb_offset $(BOARD_DTB_OFFSET)
 BOARD_MKBOOTIMG_INIT_ARGS += --header_version $(BOARD_INIT_BOOT_HEADER_VERSION)
 
-BOARD_SYSTEM_KERNEL_MODULES_LOAD := $(strip $(shell cat $(DEVICE_PATH)/system_dlkm.modules.load))
-BOARD_VENDOR_KERNEL_MODULES_LOAD := $(strip $(shell cat $(DEVICE_PATH)/vendor_dlkm.modules.load))
-BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD := $(strip $(shell cat $(DEVICE_PATH)/vendor_ramdisk.modules.load))
-BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD := $(strip $(shell cat $(DEVICE_PATH)/vendor_ramdisk.modules.load.recovery))
+BOARD_SYSTEM_KERNEL_MODULES_LOAD := $(strip $(file < $(DEVICE_PATH)/system_dlkm.modules.load))
+BOARD_VENDOR_KERNEL_MODULES_LOAD := $(strip $(file < $(DEVICE_PATH)/vendor_dlkm.modules.load))
+BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD := $(strip $(file < $(DEVICE_PATH)/vendor_ramdisk.modules.load))
+BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD := $(strip $(file < $(DEVICE_PATH)/vendor_ramdisk.modules.load.recovery))
 
 TARGET_PREBUILT_KERNEL := $(KERNEL_PATH)/$(BOARD_KERNEL_IMAGE_NAME)
 TARGET_PREBUILT_KERNEL_HEADERS := $(KERNEL_PATH)/kernel-uapi-headers.tar.gz
@@ -115,27 +112,12 @@ BOARD_SUPER_PARTITION_GROUPS := xiaomi_dynamic_partitions
 BOARD_XIAOMI_DYNAMIC_PARTITIONS_PARTITION_LIST := odm odm_dlkm product system system_dlkm system_ext vendor vendor_dlkm
 BOARD_XIAOMI_DYNAMIC_PARTITIONS_SIZE := 9122611200
 
-BOARD_ODMIMAGE_FILE_SYSTEM_TYPE := erofs
-BOARD_ODM_DLKMIMAGE_FILE_SYSTEM_TYPE := erofs
-BOARD_PRODUCTIMAGE_FILE_SYSTEM_TYPE := $(PRODUCT_SYSTEM_PARTITIONS_FILE_SYSTEM_TYPE)
-BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := $(PRODUCT_SYSTEM_PARTITIONS_FILE_SYSTEM_TYPE)
-BOARD_SYSTEM_DLKMIMAGE_FILE_SYSTEM_TYPE := erofs
-BOARD_SYSTEM_EXTIMAGE_FILE_SYSTEM_TYPE := $(PRODUCT_SYSTEM_PARTITIONS_FILE_SYSTEM_TYPE)
-BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := erofs
-BOARD_VENDOR_DLKMIMAGE_FILE_SYSTEM_TYPE := erofs
-
 BOARD_EROFS_PCLUSTER_SIZE := 262144
 
-BOARD_PRODUCTIMAGE_MINIMAL_PARTITION_RESERVED_SIZE := false
--include vendor/custom/config/BoardConfigReservedSize.mk
-
-TARGET_COPY_OUT_ODM := odm
-TARGET_COPY_OUT_ODM_DLKM := odm_dlkm
-TARGET_COPY_OUT_PRODUCT := product
-TARGET_COPY_OUT_SYSTEM_DLKM := system_dlkm
-TARGET_COPY_OUT_SYSTEM_EXT := system_ext
-TARGET_COPY_OUT_VENDOR := vendor
-TARGET_COPY_OUT_VENDOR_DLKM := vendor_dlkm
+$(foreach p,$(BOARD_XIAOMI_DYNAMIC_PARTITIONS_PARTITION_LIST), \
+    $(eval BOARD_$(call to-upper,$(p))IMAGE_FILE_SYSTEM_TYPE := erofs) \
+    $(eval BOARD_AVB_$(call to-upper,$(p))_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256) \
+    $(eval TARGET_COPY_OUT_$(call to-upper,$(p)) := $(p)))
 
 # Platform
 TARGET_BOARD_PLATFORM := mt6897
@@ -166,18 +148,14 @@ VENDOR_SECURITY_PATCH := $(BOOT_SECURITY_PATCH)
 include device/mediatek/sepolicy_vndr/SEPolicy.mk
 SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/public
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/private
-ifneq ($(wildcard packages/apps/LMOFreeform/Android.bp packages/apps/LMOFreeform/app/src/main/Android.bp),)
-SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/lmofreeform
-endif
 BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
-ifneq ($(wildcard vendor/xiaomi/degas-dolby/fx/sepolicy/vendor),)
-BOARD_VENDOR_SEPOLICY_DIRS += vendor/xiaomi/degas-dolby/fx/sepolicy/vendor
-endif
-ifneq ($(wildcard vendor/xiaomi/degas-dolby/codec/sepolicy/vendor),)
-BOARD_VENDOR_SEPOLICY_DIRS += vendor/xiaomi/degas-dolby/codec/sepolicy/vendor
-endif
-ifneq ($(wildcard vendor/xiaomi/degas-charge/sepolicy/vendor),)
-BOARD_VENDOR_SEPOLICY_DIRS += vendor/xiaomi/degas-charge/sepolicy/vendor
+
+BOARD_VENDOR_SEPOLICY_DIRS += $(wildcard \
+    vendor/xiaomi/degas-dolby/fx/sepolicy/vendor \
+    vendor/xiaomi/degas-dolby/codec/sepolicy/vendor \
+    vendor/xiaomi/degas-charge/sepolicy/vendor)
+ifneq ($(wildcard packages/apps/LMOFreeform),)
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/lmofreeform
 endif
 
 # Verified Boot
@@ -202,15 +180,6 @@ BOARD_AVB_VBMETA_VENDOR_ALGORITHM := SHA256_RSA4096
 BOARD_AVB_VBMETA_VENDOR_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
 BOARD_AVB_VBMETA_VENDOR_ROLLBACK_INDEX_LOCATION := 4
 BOARD_MOVE_GSI_AVB_KEYS_TO_VENDOR_BOOT := true
-
-BOARD_AVB_SYSTEM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
-BOARD_AVB_SYSTEM_EXT_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
-BOARD_AVB_PRODUCT_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
-BOARD_AVB_VENDOR_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
-BOARD_AVB_ODM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
-BOARD_AVB_VENDOR_DLKM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
-BOARD_AVB_ODM_DLKM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
-BOARD_AVB_SYSTEM_DLKM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
 
 # Wifi
 BOARD_WLAN_DEVICE := MediaTek

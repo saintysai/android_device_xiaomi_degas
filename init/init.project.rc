@@ -11,6 +11,9 @@ on post-fs-data
     chmod 0660 /dev/p73
     chown nfc nfc /dev/p73
 
+    # Sensor calibration
+    mkdir /data/vendor/sensor 0774 system system
+
     # smart pa
     mkdir /mnt/vendor/persist/factory/ 0755 system system
     mkdir /mnt/vendor/persist/factory/audio 0755 system system
