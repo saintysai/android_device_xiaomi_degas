@@ -19,6 +19,7 @@ log.tag.libsensor-frameBufferManager=S
 log.tag.libsensor-parseRGB=S
 log.tag.libsensor-ssccalapi=S
 log.tag.libcomposer_ext=W
+log.tag.surfaceflinger=F
 
 # Media
 media.stagefright.thumbnail.prefer_hw_codecs=true
