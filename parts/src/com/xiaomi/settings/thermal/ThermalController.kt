@@ -89,7 +89,7 @@ object ThermalController {
         }
     }
 
-    val DEFAULT_BASELINE_PROFILE: ThermalProfile = ThermalProfile.PERFORMANCE
+    val DEFAULT_BASELINE_PROFILE: ThermalProfile = ThermalProfile.DEFAULT
 
     fun warmSupported(): Boolean = isSupported()
 

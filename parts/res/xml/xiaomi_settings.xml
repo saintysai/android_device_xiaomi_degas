@@ -36,7 +36,7 @@
             android:title="@string/thermal_profile_title"
             android:entries="@array/thermal_profile_entries"
             android:entryValues="@array/thermal_profile_values"
-            android:defaultValue="6"
+            android:defaultValue="50"
             android:persistent="false" />
 
         <Preference

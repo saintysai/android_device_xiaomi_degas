@@ -1,0 +1,184 @@
+[BAT_SOC]
+algo_type	simulated
+path	/sys/class/power_supply/battery/capacity
+polling	10000
+
+[VIRTUAL-SENSOR]
+algo_type	virtual
+sensors	battery	quiet_therm	wifi_therm	mtktsAP	mtktsbtsmdpa	mtktsbtsnrpa	charger1_therm
+weight  304     382     133     -325    259     17      165
+polling	2000
+weight_sum	1000
+compensation	1983
+
+[MONITOR-SENSOR]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	VIRTUAL-SENSOR
+polling	2000
+trig	25000	30000	35000
+clr	23000	27000	32000
+target	10000	5000	1000
+
+[PER-NORMAL-SS-CPU0]
+algo_type	ss
+sensor	VIRTUAL-SENSOR
+device	cpu0
+polling	2000
+trig	44000	46000	48000
+clr	43000	45000	47000
+target	1700000	1300000	800000
+
+[PER-NORMAL-SS-CPU4]
+algo_type	ss
+sensor	VIRTUAL-SENSOR
+device	cpu4
+polling	2000
+trig	44000	45000	45700	46500	47200	48000
+clr	43000	44000	45000	45700	46500	47200
+target	2300000	2000000	1700000	1500000	1200000	800000
+
+[PER-NORMAL-SS-CPU7]
+algo_type	ss
+sensor	VIRTUAL-SENSOR
+device	cpu7
+polling	2000
+trig	44000	45000	45700	46500	47200	48000
+clr	43000	44000	45000	45700	46500	47200
+target	2300000	2000000	1700000	1500000	1200000	1000000
+
+[PER-NORMAL-MONITOR-BAT]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	battery
+polling	2000
+trig	32000	34000	37500	38000	38600	40800	41500	43000	44000	45000
+clr	30000	32000	35000	37500	38200	38500	40800	41500	43000	44000
+target	600	800	1002	1104	1107	1207	1209	1411	1414	1515
+
+[PER-NORMAL-MONITOR-TEMP_STATE]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	temp_state
+polling	2000
+trig	45000	50000	51000	53000
+clr	43000	48000	50000	51000
+target	110100000	110300000	112310001	112520001
+
+[PER-NORMAL-MONITOR-FLASH]
+algo_type	monitor
+sensor	flash_therm
+device	temp_state
+polling	2000
+trig	60000   65000
+clr	55000   60000
+target	110100003   110100004
+
+[PER-NORMAL-MONITOR-CCC]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	hotplug_cpu2+hotplug_cpu3+hotplug_cpu7
+polling	2000
+trig	50000
+clr	48000
+target	1+1+1
+
+[PER-NORMAL-MONITOR-BOOST_LIMIT]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	boost_limit
+polling	2000
+trig	48000
+clr	45000
+target	1
+
+[PER-NORMAL-MONITOR-BCL]
+algo_type	monitor
+sensor	BAT_SOC
+device	hotplug_cpu3+hotplug_cpu7
+polling	2000
+trig	5
+clr	6
+target	1+1
+reverse	1
+
+[PER-NORMAL-MONITOR-GPU]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	gpu
+polling	2000
+trig	45000
+clr	42000
+target	25
+
+[PER-NORMAL-MONITOR-BACKLIGHT]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	thermal_max_brightness
+polling	2000
+trig	51000
+clr	49000
+target	160
+
+[PER-NORMAL-MONITOR-PARALLEL-TO-SERIAL]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	market_download_limit
+polling	2000
+trig	40000
+clr	37000
+target	1
+
+[PER-NORMAL-MONITOR-MODEM-5GTO4G]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	modem_limit
+polling	20000
+trig	47000
+clr	43000
+target	1
+
+[PER-NORMAL-MONITOR-WIFI-LIMIT]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	wifi_limit
+polling	2000
+trig	42000	44000	46000
+clr	40000	42000	44000
+target	1	2	3
+
+[PER-NORMAL-MONITOR-TORCH-LIMIT]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	torch_level
+polling	2000
+trig	48000	50000
+clr	45000	48000
+target	1	2
+
+[PER-NORMAL-MONITOR-NPU]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	cdsp--device
+polling	1000
+trig	25000	35000	37000	40000	45000	48000
+clr	23000	33000	35000	38000	43000	46000
+target	2	3	4	5	7	9
+
+[PER-NORMAL-MONITOR-VOICE-LIMIT]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	voice_limit
+polling	1000
+trig	51000
+clr	49000
+target	1
+
+[PER-NORMAL-MONITOR-AUDIO-LEVEL]
+algo_type	monitor
+sensor	VIRTUAL-SENSOR
+device	video_mode
+polling	2000
+trig	39000
+clr	37000
+target	1
