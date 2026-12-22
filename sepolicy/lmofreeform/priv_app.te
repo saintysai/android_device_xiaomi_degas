@@ -1,2 +1,0 @@
-# LMOFreeform
-allow { priv_app priv_app_36 } lmo_freeform_service:service_manager find;

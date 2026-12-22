@@ -1,9 +1,0 @@
-diff --git a/scripts/check_boot_jars/package_allowed_list.txt b/scripts/check_boot_jars/package_allowed_list.txt
-index 37428d2..3571e05 100644
---- a/scripts/check_boot_jars/package_allowed_list.txt
-+++ b/scripts/check_boot_jars/package_allowed_list.txt
-@@ -260,3 +260,4 @@ vendor\.lineage\..*
- # Lineage adds
- lineageos\.platform
- org\.lineageos\.platform\.internal
-+com\.libremobileos\.freeform

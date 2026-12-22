@@ -154,9 +154,6 @@ BOARD_VENDOR_SEPOLICY_DIRS += $(wildcard \
     vendor/xiaomi/degas-dolby/fx/sepolicy/vendor \
     vendor/xiaomi/degas-dolby/codec/sepolicy/vendor \
     vendor/xiaomi/degas-charge/sepolicy/vendor)
-ifneq ($(wildcard packages/apps/LMOFreeform),)
-SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/lmofreeform
-endif
 
 # Verified Boot
 BOARD_AVB_ENABLE := true

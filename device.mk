@@ -417,10 +417,3 @@ ifneq ($(wildcard packages/apps/OpenEUICC/Android.bp),)
 PRODUCT_PACKAGES += \
     OpenEUICC
 endif
-
-# LMOFreeform
-ifneq ($(wildcard packages/apps/LMOFreeform),)
-PRODUCT_PACKAGES += \
-    LMOFreeform \
-    LMOFreeformSidebar
-endif
