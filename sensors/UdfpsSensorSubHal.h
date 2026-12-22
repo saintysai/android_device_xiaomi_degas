@@ -71,9 +71,13 @@ class UdfpsSensorSubHal : public ISensorsSubHal {
     void readerLoop(int inputFd, int wakeupFd, std::shared_ptr<ReaderState> state);
     void reportPress();
     void reportDoubleTap();
+    void reportSingleTap(float x, float y);
+
+    bool anyArmedLocked() const { return mArmed || mDoubleTapArmed || mSingleTapArmed; }
 
     SensorInfo mSensorInfo{};
     SensorInfo mDoubleTapSensorInfo{};
+    SensorInfo mSingleTapSensorInfo{};
 
     std::mutex mThreadMutex;
     std::thread mThread;
@@ -83,8 +87,9 @@ class UdfpsSensorSubHal : public ISensorsSubHal {
     std::mutex mArmedMutex;
     bool mArmed{false};
     bool mDoubleTapArmed{false};
+    bool mSingleTapArmed{false};
     bool mReaderAlive{false};
-    std::atomic<uint32_t> mDoubleTapResetGen{0};
+    std::atomic<uint32_t> mTapResetGen{0};
 
     std::mutex mCallbackMutex;
     sp<IHalProxyCallback> mCallback;

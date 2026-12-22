@@ -35,6 +35,7 @@ object TouchFeatureWrapper {
     const val MODE_TOUCH_EDGE_FILTER = 7
     const val MODE_TOUCH_REPORT_RATE = 9
     const val MODE_TOUCH_FOD_ENABLE = 10
+    const val MODE_TOUCH_AOD = 11
     const val MODE_TOUCH_DOUBLETAP = 14
     const val MODE_TOUCH_GOODIX_REPORT_RATE = 202
 

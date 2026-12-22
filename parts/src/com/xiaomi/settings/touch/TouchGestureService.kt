@@ -31,7 +31,7 @@ class TouchGestureService : Service() {
 
     private val settingsObserver by lazy {
         object : ContentObserver(workerHandler) {
-            override fun onChange(selfChange: Boolean, uri: Uri?) = applyDoubleTapSetting()
+            override fun onChange(selfChange: Boolean, uri: Uri?) = applyTapSettings()
         }
     }
 
@@ -51,7 +51,7 @@ class TouchGestureService : Service() {
                             TouchTuningController.applyResetDefaults(this@TouchGestureService)
                         }
                         Intent.ACTION_USER_SWITCHED -> {
-                            applyDoubleTapSetting()
+                            applyTapSettings()
                         }
                     }
                 }
@@ -69,7 +69,7 @@ class TouchGestureService : Service() {
                 val isOn = getDisplayState() == Display.STATE_ON
                 if (isOn == lastWasOn) return
                 lastWasOn = isOn
-                applyDoubleTapSetting()
+                applyTapSettings()
                 if (isOn) {
                     if (TouchPollingController.isEnabled(this@TouchGestureService)) {
                         TouchPollingController.apply(this@TouchGestureService)
@@ -100,6 +100,12 @@ class TouchGestureService : Service() {
             settingsObserver,
             UserHandle.USER_ALL,
         )
+        contentResolver.registerContentObserver(
+            Settings.Secure.getUriFor(SETTING_DOZE_TAP_GESTURE),
+            false,
+            settingsObserver,
+            UserHandle.USER_ALL,
+        )
         val filter =
             IntentFilter().apply {
                 addAction(TouchPollingController.ACTION_POLLING_CHANGED)
@@ -113,7 +119,7 @@ class TouchGestureService : Service() {
         workerHandler.post {
             lastWasOn = getDisplayState() == Display.STATE_ON
             TouchTuningController.warmModeRanges()
-            applyDoubleTapSetting()
+            applyTapSettings()
             if (TouchPollingController.isEnabled(this)) {
                 TouchPollingController.apply(this)
             }
@@ -130,7 +136,7 @@ class TouchGestureService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        workerHandler.post { applyDoubleTapSetting() }
+        workerHandler.post { applyTapSettings() }
         return START_STICKY
     }
 
@@ -148,7 +154,7 @@ class TouchGestureService : Service() {
     private fun getDisplayState(): Int =
         displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_UNKNOWN
 
-    private fun applyDoubleTapSetting() {
+    private fun applyTapSettings() {
         val dt2w =
             Settings.Secure.getIntForUser(
                 contentResolver,
@@ -170,12 +176,27 @@ class TouchGestureService : Service() {
             TouchFeatureWrapper.MODE_TOUCH_DOUBLETAP,
             if (enabled) 1 else 0,
         )
+
+        val singleTap =
+            Settings.Secure.getIntForUser(
+                contentResolver,
+                SETTING_DOZE_TAP_GESTURE,
+                1,
+                UserHandle.USER_CURRENT,
+            ) != 0
+        if (DEBUG) Log.d(TAG, "single tap enabled=$singleTap")
+        TouchFeatureWrapper.setModeValue(
+            TouchFeatureWrapper.TOUCH_ID_PRIMARY,
+            TouchFeatureWrapper.MODE_TOUCH_AOD,
+            if (singleTap) 1 else 0,
+        )
     }
 
     companion object {
         private const val TAG = "TouchGestureService"
         private val DEBUG = Log.isLoggable(TAG, Log.DEBUG)
         private const val SETTING_DOZE_DOUBLE_TAP_GESTURE = "doze_pulse_on_double_tap"
+        private const val SETTING_DOZE_TAP_GESTURE = "doze_tap_gesture"
 
         fun startService(context: Context) {
             context.startServiceAsUser(

@@ -39,6 +39,7 @@
 
     <string name="config_dozeUdfpsLongPressSensorType" translatable="false">org.degas.sensor.udfps_long_press</string>
     <string name="config_dozeDoubleTapSensorType" translatable="false">org.degas.sensor.double_tap</string>
+    <string name="config_dozeTapSensorType" translatable="false">org.degas.sensor.single_tap</string>
 
     <integer name="config_autoBrightnessBrighteningLightDebounce">1000</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">1000</integer>

@@ -39,8 +39,10 @@ using ::android::hardware::sensors::V1_0::SensorType;
 namespace {
 constexpr int32_t kUdfpsHandle = 1;
 constexpr int32_t kDoubleTapHandle = 2;
+constexpr int32_t kSingleTapHandle = 3;
 
 constexpr uint16_t kFodKeyCode = 0x152;
+constexpr uint16_t kSingleTapKeyCode = 0x162;
 constexpr int kMaxSlots = 16;
 
 constexpr int64_t kMinTapDurationMs = 10;
@@ -51,6 +53,9 @@ constexpr int64_t kFodTapSuppressNs = 150LL * 1000LL * 1000LL;
 
 constexpr const char* kTouchDeviceNames[] = {"goodix_ts", "focaltech_ts"};
 constexpr char kInputDir[] = "/dev/input";
+
+constexpr float kPanelWidth = 1220.0f;
+constexpr float kPanelHeight = 2712.0f;
 
 constexpr float kFodCentreX = 610.0f;
 constexpr float kFodCentreY = 2444.0f;
@@ -118,6 +123,14 @@ UdfpsSensorSubHal::UdfpsSensorSubHal() {
     mDoubleTapSensorInfo.requiredPermission = "";
     mDoubleTapSensorInfo.flags = static_cast<uint32_t>(SensorFlagBits::ONE_SHOT_MODE) |
                                  static_cast<uint32_t>(SensorFlagBits::WAKE_UP);
+
+    mSingleTapSensorInfo = mDoubleTapSensorInfo;
+    mSingleTapSensorInfo.sensorHandle = kSingleTapHandle;
+    mSingleTapSensorInfo.name = "AOD Single Tap";
+    mSingleTapSensorInfo.type =
+            static_cast<SensorType>(static_cast<int32_t>(SensorType::DEVICE_PRIVATE_BASE) + 3);
+    mSingleTapSensorInfo.typeAsString = "org.degas.sensor.single_tap";
+    mSingleTapSensorInfo.maxRange = 4096.0f;
 }
 
 UdfpsSensorSubHal::~UdfpsSensorSubHal() {
@@ -126,6 +139,7 @@ UdfpsSensorSubHal::~UdfpsSensorSubHal() {
         std::lock_guard<std::mutex> armedLock(mArmedMutex);
         mArmed = false;
         mDoubleTapArmed = false;
+        mSingleTapArmed = false;
     }
     stopReaderLocked();
 }
@@ -137,6 +151,7 @@ Return<Result> UdfpsSensorSubHal::initialize(const sp<IHalProxyCallback>& halPro
             std::lock_guard<std::mutex> armedLock(mArmedMutex);
             mArmed = false;
             mDoubleTapArmed = false;
+            mSingleTapArmed = false;
         }
         stopReaderLocked();
     }
@@ -147,7 +162,7 @@ Return<Result> UdfpsSensorSubHal::initialize(const sp<IHalProxyCallback>& halPro
 }
 
 Return<void> UdfpsSensorSubHal::getSensorsList(getSensorsList_cb _hidl_cb) {
-    hidl_vec<SensorInfo> sensors{mSensorInfo, mDoubleTapSensorInfo};
+    hidl_vec<SensorInfo> sensors{mSensorInfo, mDoubleTapSensorInfo, mSingleTapSensorInfo};
     _hidl_cb(sensors);
     return Void();
 }
@@ -157,7 +172,8 @@ Return<Result> UdfpsSensorSubHal::setOperationMode(OperationMode mode) {
 }
 
 Return<Result> UdfpsSensorSubHal::activate(int32_t sensorHandle, bool enabled) {
-    if (sensorHandle != kUdfpsHandle && sensorHandle != kDoubleTapHandle) {
+    if (sensorHandle != kUdfpsHandle && sensorHandle != kDoubleTapHandle &&
+        sensorHandle != kSingleTapHandle) {
         return Result::BAD_VALUE;
     }
 
@@ -169,12 +185,12 @@ Return<Result> UdfpsSensorSubHal::activate(int32_t sensorHandle, bool enabled) {
         if (sensorHandle == kUdfpsHandle) {
             mArmed = enabled;
         } else {
-            mDoubleTapArmed = enabled;
+            (sensorHandle == kDoubleTapHandle ? mDoubleTapArmed : mSingleTapArmed) = enabled;
             if (enabled) {
-                mDoubleTapResetGen.fetch_add(1, std::memory_order_release);
+                mTapResetGen.fetch_add(1, std::memory_order_release);
             }
         }
-        needReader = mArmed || mDoubleTapArmed;
+        needReader = anyArmedLocked();
     }
 
     if (needReader) {
@@ -182,6 +198,7 @@ Return<Result> UdfpsSensorSubHal::activate(int32_t sensorHandle, bool enabled) {
             std::lock_guard<std::mutex> armedLock(mArmedMutex);
             mArmed = false;
             mDoubleTapArmed = false;
+            mSingleTapArmed = false;
             return Result::INVALID_OPERATION;
         }
     } else {
@@ -193,8 +210,10 @@ Return<Result> UdfpsSensorSubHal::activate(int32_t sensorHandle, bool enabled) {
 
 Return<Result> UdfpsSensorSubHal::batch(int32_t sensorHandle, int64_t /*samplingPeriodNs*/,
                                         int64_t /*maxReportLatencyNs*/) {
-    return (sensorHandle == kUdfpsHandle || sensorHandle == kDoubleTapHandle) ? Result::OK
-                                                                              : Result::BAD_VALUE;
+    return (sensorHandle == kUdfpsHandle || sensorHandle == kDoubleTapHandle ||
+            sensorHandle == kSingleTapHandle)
+                   ? Result::OK
+                   : Result::BAD_VALUE;
 }
 
 Return<Result> UdfpsSensorSubHal::flush(int32_t /*sensorHandle*/) {
@@ -231,16 +250,19 @@ Return<void> UdfpsSensorSubHal::debug(const hidl_handle& fd,
 
     bool armed = false;
     bool doubleTapArmed = false;
+    bool singleTapArmed = false;
     bool reading = false;
     {
         std::lock_guard<std::mutex> lock(mArmedMutex);
         armed = mArmed;
         doubleTapArmed = mDoubleTapArmed;
+        singleTapArmed = mSingleTapArmed;
         reading = mReaderAlive;
     }
     dprintf(fd->data[0],
-            "degas touch subhal: udfps_armed=%d, double_tap_armed=%d, reading_input=%d\n",
-            armed ? 1 : 0, doubleTapArmed ? 1 : 0, reading ? 1 : 0);
+            "degas touch subhal: udfps_armed=%d, double_tap_armed=%d, single_tap_armed=%d, "
+            "reading_input=%d\n",
+            armed ? 1 : 0, doubleTapArmed ? 1 : 0, singleTapArmed ? 1 : 0, reading ? 1 : 0);
     return Void();
 }
 
@@ -349,6 +371,11 @@ void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<Re
     if (ioctl(inputFd, EVIOCGABS(ABS_MT_POSITION_X), &absX) >= 0 && absX.maximum > 0) {
         maxX = absX.maximum;
     }
+    input_absinfo absY{};
+    int32_t maxY = 271199;
+    if (ioctl(inputFd, EVIOCGABS(ABS_MT_POSITION_Y), &absY) >= 0 && absY.maximum > 0) {
+        maxY = absY.maximum;
+    }
     const int64_t tapMoveSlop = static_cast<int64_t>(maxX) * 8 / 100;
     const int64_t doubleTapSlop = static_cast<int64_t>(maxX) * 16 / 100;
 
@@ -395,11 +422,11 @@ void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<Re
     };
     resetTouchState();
 
-    uint32_t seenResetGen = mDoubleTapResetGen.load(std::memory_order_acquire);
+    uint32_t seenResetGen = mTapResetGen.load(std::memory_order_acquire);
 
     auto shouldExitDisarmed = [&]() -> bool {
         std::lock_guard<std::mutex> armedLock(mArmedMutex);
-        if (!mArmed && !mDoubleTapArmed) {
+        if (!anyArmedLocked()) {
             mReaderAlive = false;
             return true;
         }
@@ -453,7 +480,7 @@ void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<Re
             break;
         }
 
-        const uint32_t gen = mDoubleTapResetGen.load(std::memory_order_acquire);
+        const uint32_t gen = mTapResetGen.load(std::memory_order_acquire);
         if (gen != seenResetGen) {
             seenResetGen = gen;
             resetTouchState();
@@ -471,6 +498,14 @@ void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<Re
                         hadFod = true;
                         hasFirstTap = false;
                         reportPress();
+                    }
+                } else if (ev.code == kSingleTapKeyCode && ev.value == 1) {
+                    const bool onFod = fodKeyDown || frameHadFod ||
+                                       (lastFodPressNs > 0 &&
+                                        (::android::elapsedRealtimeNano() - lastFodPressNs) <
+                                                kFodTapSuppressNs);
+                    if (!onFod) {
+                        reportSingleTap(0.0f, 0.0f);
                     }
                 } else if (ev.code == BTN_TOUCH) {
                     btnTouch = (ev.value != 0);
@@ -554,6 +589,10 @@ void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<Re
                                             !fodKeyDown && durationMs >= kMinTapDurationMs &&
                                             durationMs <= kMaxTapDurationMs && dx <= tapMoveSlop &&
                                             dy <= tapMoveSlop;
+                    if (isCleanTap) {
+                        reportSingleTap(downX * kPanelWidth / (maxX + 1.0f),
+                                        downY * kPanelHeight / (maxY + 1.0f));
+                    }
                     if (isCleanTap && doubleTapArmed) {
                         if (hasFirstTap) {
                             const int64_t gapMs = (downTimeNs - firstTapUpNs) / 1000000LL;
@@ -659,6 +698,37 @@ void UdfpsSensorSubHal::reportDoubleTap() {
     event.u.data[0] = 1.0f;
 
     ALOGI("reporting AOD double tap");
+
+    std::vector<Event> events{event};
+    callback->postEvents(events, callback->createScopedWakelock(true));
+}
+
+void UdfpsSensorSubHal::reportSingleTap(float x, float y) {
+    {
+        std::lock_guard<std::mutex> armedLock(mArmedMutex);
+        if (!mSingleTapArmed) {
+            return;
+        }
+        mSingleTapArmed = false;
+    }
+
+    sp<IHalProxyCallback> callback;
+    {
+        std::lock_guard<std::mutex> lock(mCallbackMutex);
+        callback = mCallback;
+    }
+    if (callback == nullptr) {
+        return;
+    }
+
+    Event event{};
+    event.sensorHandle = mSingleTapSensorInfo.sensorHandle;
+    event.sensorType = mSingleTapSensorInfo.type;
+    event.timestamp = ::android::elapsedRealtimeNano();
+    event.u.data[0] = x;
+    event.u.data[1] = y;
+
+    ALOGI("reporting AOD single tap at %.0f,%.0f", x, y);
 
     std::vector<Event> events{event};
     callback->postEvents(events, callback->createScopedWakelock(true));
