@@ -11,14 +11,6 @@ ro.vendor.vodata_support=1
 vendor.rild.libargs=-d /dev/ttyC0
 
 # Logging
-log.tag.HfManager=S
-log.tag.HfLooper=S
-log.tag.libsensor-displayInfoManager=S
-log.tag.libsensor-displayalgo=S
-log.tag.libsensor-frameBufferManager=S
-log.tag.libsensor-parseRGB=S
-log.tag.libsensor-ssccalapi=S
-log.tag.libcomposer_ext=W
 log.tag.surfaceflinger=F
 
 # Media

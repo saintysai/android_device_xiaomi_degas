@@ -18,7 +18,6 @@ ro.vendor.audio.separate_rcv_spk_call_tx=true
 ro.vendor.audio.soundtrigger.record_supported=1
 ro.vendor.audio.soundtrigger.support_record_type=0x0011
 ro.vendor.audio.voiceassist.support_record_type=0x0002
-ro.vendor.mtk_hifiaudio_support=1
 ro.vendor.soundtrigger.dfs.support=1
 vendor.audio.gamevoice=1
 vendor.audio.powerhal.power.dl=true
@@ -27,11 +26,6 @@ vendor.audio.powerop=true
 vendor.audio.usb.iems.period_us=5000
 vendor.audio.usb.super_hifi=true
 vendor.audiohal.telephonytx.type=2
-
-# Bluetooth
-ro.vendor.bt.connac3=no
-ro.vendor.bt.platform=6897
-vendor.bluetooth.ldac.abr=true
 
 # Camera
 persist.vendor.camera3.pipeline.bufnum.base.imgo=6
@@ -59,7 +53,6 @@ ro.vendor.mtk_cam_security_support=1
 
 # Charger
 persist.vendor.batteryantiaging=1
-ro.vendor.mtk_fast_charging_support=1
 
 # Connectivity
 persist.vendor.connsys.chipid=-1
@@ -108,7 +101,6 @@ ro.surface_flinger.set_idle_timer_ms=1100
 ro.surface_flinger.set_touch_timer_ms=1100
 ro.surface_flinger.supports_background_blur=1
 ro.surface_flinger.uclamp.min=120
-ro.vendor.composer_version=3.2
 ro.vendor.mtk.gpud.mm.fbc.disable=false
 ro.vendor.mtk_ovl_bringup=0
 
@@ -224,14 +216,6 @@ ro.netflix.bsp_rev=MTK6897-37606-1
 persist.vendor.fingerprint.sensor_location=610|2444|105
 persist.vendor.fingerprint.type=udfps_optical
 persist.vendor.sys.fp.expolevel=0x88
-ro.hardware.fp.fod=true
-ro.hardware.fp.fod.location=low
-ro.hardware.fp.fod.touch.ctl.version=2.0
-ro.hardware.fp.mievent=true
-ro.hardware.fp.halworkmode=true
-persist.vendor.sys.fp.fod.location.X_Y=505,2339
-persist.vendor.sys.fp.fod.size.width_height=210,210
-persist.vendor.sys.fp.fod.optimize=true
 
 # GNSS
 ro.vendor.gps.chrdev=gps_drv_dl_v051
@@ -246,7 +230,6 @@ ro.lmk.swap_free_low_percentage=10
 ro.lmk.swap_util_max=90
 ro.lmk.thrashing_limit=100
 ro.lmk.thrashing_limit_decay=10
-ro.lmk.use_psi=true
 
 # Media
 debug.stagefright.c2inputsurface=-1
@@ -264,11 +247,9 @@ ro.vendor.mtk_nn_quant_preferred=1
 ro.vendor.mtk_nn_support=1
 
 # Platform & SoC
-ro.product.vendor.marketname=Xiaomi 14T
 ro.soc.manufacturer=Mediatek
 ro.soc.model=MT6897
 ro.vendor.mediatek.platform=MT6897
-ro.vendor.mediatek.version.branch=alps-mp-u0.mp1.tc8sp3
 ro.vendor.mediatek.version.release=alps-mp-u0.mp1.tc8sp3-V1
 ro.vendor.mgk_name=mgk_64_k61
 
@@ -315,7 +296,6 @@ ro.vendor.mtk_mobile_management=1
 ro.vendor.mtk_protocol1_rat_config=N/C/Lf/Lt/W/G
 ro.vendor.mtk_ps1_rat=N/C/Lf/Lt/W/G
 ro.vendor.mtk_ril_mode=c6m_1rild
-ro.vendor.mtk_rild_read_imsi=1
 ro.vendor.mtk_sim_card_onoff=3
 ro.vendor.mtk_sim_hot_swap_common_slot=1
 ro.vendor.mtk_telephony_add_on_policy=0
@@ -323,8 +303,6 @@ ro.vendor.mtk_thin_md_telephony_support_mode=0
 ro.vendor.mtk_wappush_support=1
 ro.vendor.mtk_world_phone_policy=0
 ro.vendor.num_md_protocol=2
-ro.vendor.radio.5g=3
-ro.vendor.radio.features_common=2
 ro.vendor.radio.max.multisim=dsds
 ro.vendor.ril.set_sbp_place=0
 ro.vendor.sim_me_lock_mode=3
@@ -334,20 +312,14 @@ telephony.active_modems.max_count=2
 # Sensors
 ro.vendor.mtk.sensor.support=yes
 
-# TEE
-ro.vendor.mtk_mitee_support=1
-
 # USB
 vendor.usb.controller=11201000.usb0
 vendor.usb.pid=0x2046
-vendor.usb.product_string=Xiaomi 14T
 vendor.usb.vid=0x2717
 
 # Wifi
 ro.vendor.wifi.sap.concurrent.iface=ap1
 ro.vendor.wifi.sap.interface=ap0
-ro.vendor.wlan.chrdev=wmt_chrdev_wifi
-ro.vendor.wlan.gen=gen4m
 
 # Zygote
 zygote.critical_window.minute=10
