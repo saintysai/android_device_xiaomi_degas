@@ -19,6 +19,7 @@
 #include <utils/SystemClock.h>
 
 #include <cerrno>
+#include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -47,6 +48,7 @@ constexpr int kMaxSlots = 16;
 
 constexpr int64_t kMinTapDurationMs = 10;
 constexpr int64_t kMaxTapDurationMs = 260;
+constexpr int64_t kMaxSingleTapDurationMs = 400;
 constexpr int64_t kMinTapGapMs = 20;
 constexpr int64_t kMaxDoubleTapWindowMs = 500;
 constexpr int64_t kFodTapSuppressNs = 150LL * 1000LL * 1000LL;
@@ -580,19 +582,26 @@ void UdfpsSensorSubHal::readerLoop(int inputFd, int wakeupFd, std::shared_ptr<Re
                     const int64_t dy = std::llabs(static_cast<int64_t>(lastY) - downY);
 
                     bool doubleTapArmed = false;
+                    bool singleTapArmed = false;
                     {
                         std::lock_guard<std::mutex> armedLock(mArmedMutex);
                         doubleTapArmed = mDoubleTapArmed;
+                        singleTapArmed = mSingleTapArmed;
                     }
 
-                    const bool isCleanTap = !hadMultiTouch && !hadFod && !frameHadFod &&
-                                            !fodKeyDown && durationMs >= kMinTapDurationMs &&
-                                            durationMs <= kMaxTapDurationMs && dx <= tapMoveSlop &&
-                                            dy <= tapMoveSlop;
-                    if (isCleanTap) {
+                    const bool touchedFod = hadFod || frameHadFod || fodKeyDown;
+                    const bool stayedPut = !hadMultiTouch && !touchedFod && dx <= tapMoveSlop &&
+                                           dy <= tapMoveSlop;
+                    if (stayedPut && durationMs <= kMaxSingleTapDurationMs) {
                         reportSingleTap(downX * kPanelWidth / (maxX + 1.0f),
                                         downY * kPanelHeight / (maxY + 1.0f));
+                    } else if (singleTapArmed) {
+                        ALOGI("not a single tap: %" PRId64 " ms, moved %" PRId64 ",%" PRId64
+                              " of %" PRId64 ", multi=%d, fod=%d",
+                              durationMs, dx, dy, tapMoveSlop, hadMultiTouch, touchedFod);
                     }
+                    const bool isCleanTap = stayedPut && durationMs >= kMinTapDurationMs &&
+                                            durationMs <= kMaxTapDurationMs;
                     if (isCleanTap && doubleTapArmed) {
                         if (hasFirstTap) {
                             const int64_t gapMs = (downTimeNs - firstTapUpNs) / 1000000LL;
