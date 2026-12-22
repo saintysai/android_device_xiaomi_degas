@@ -1,0 +1,14 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/doze/DozeTriggers.java b/packages/SystemUI/src/com/android/systemui/doze/DozeTriggers.java
+index 2bd363c..1255f67 100644
+--- a/packages/SystemUI/src/com/android/systemui/doze/DozeTriggers.java
++++ b/packages/SystemUI/src/com/android/systemui/doze/DozeTriggers.java
+@@ -385,7 +385,8 @@ public class DozeTriggers implements DozeMachine.Part {
+             case DozeLog.REASON_SENSOR_PICKUP:
+                 return mConfig.pickupGestureAmbient(UserHandle.USER_CURRENT);
+             case DozeLog.REASON_SENSOR_TAP:
+-                return mConfig.tapGestureAmbient(UserHandle.USER_CURRENT);
++                return mMachine.getState() != DozeMachine.State.DOZE_AOD
++                        && mConfig.tapGestureAmbient(UserHandle.USER_CURRENT);
+         }
+         return false;
+     }

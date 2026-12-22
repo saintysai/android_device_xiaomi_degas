@@ -32,6 +32,7 @@ PATCHES=(
     "required|frameworks/base|frameworks_base/0008-DngCreator-support-remosaic-RAW-dimensions-and-writeJpeg-preview.patch"
     "required|frameworks/base|frameworks_base/0009-hwui-allow-per-app-SkiaGL-fallback-for-Mali-Vulkan-compat.patch"
     "required|packages/apps/Settings|packages_apps_Settings/0001-settings-subscription-network-selection.patch"
+    "optional|frameworks/base|frameworks_base/0010-DozeTriggers-open-the-lock-screen-on-a-tap-while-AOD-is-visible.patch"
     "optional|frameworks/base|frameworks_base/0006-LMOFreeform-framework-service-integration.patch"
     "optional|frameworks/base|frameworks_base/0005-LMOFreeform-guard-virtual-displays-and-fix-session-leaks.patch"
     "optional|packages/apps/LMOFreeform|packages_apps_LMOFreeform/0001-LMOFreeform-release-surface-before-destroy-and-A17-UserExtension.patch"
