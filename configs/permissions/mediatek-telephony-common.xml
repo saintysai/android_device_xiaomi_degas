@@ -6,5 +6,6 @@
 <permissions>
     <library
         name="mediatek-telephony-common"
-        file="/system_ext/framework/mediatek-telephony-common.jar" />
+        file="/system_ext/framework/mediatek-telephony-common.jar"
+        dependency="mediatek-common:mediatek-ims-base:mediatek-ims-common:mediatek-telecom-common:mediatek-telephony-base" />
 </permissions>

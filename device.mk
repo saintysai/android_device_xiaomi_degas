@@ -324,7 +324,6 @@ PRODUCT_PACKAGES += \
     mediatek-common.xml \
     mediatek-ims-base.xml \
     mediatek-ims-common.xml \
-    mediatek-ims-extension-plugin.xml \
     mediatek-telecom-common.xml \
     mediatek-telephony-base.xml \
     mediatek-telephony-common.xml \

@@ -32,13 +32,6 @@ prebuilt_etc {
 }
 
 prebuilt_etc {
-    name: "mediatek-ims-extension-plugin.xml",
-    src: "mediatek-ims-extension-plugin.xml",
-    sub_dir: "permissions",
-    system_ext_specific: true,
-}
-
-prebuilt_etc {
     name: "mediatek-telecom-common.xml",
     src: "mediatek-telecom-common.xml",
     sub_dir: "permissions",
