@@ -32,9 +32,6 @@
 # Health
 /(vendor|system/vendor)/bin/hw/android\.hardware\.health-service\.degas                                u:object_r:hal_health_default_exec:s0
 
-# Mfido
-/(odm|vendor/odm|system/vendor)/bin/fidoca_mitee                                                       u:object_r:hal_mfidoca_default_exec:s0
-
 # MiSys / HypSys
 /(vendor|system/vendor)/bin/hypsys_vendor                                                              u:object_r:hal_misys_vendor_default_exec:s0
 /(vendor|system/vendor)/bin/hw/vendor\.xiaomi\.hardware\.misys\.core-service                           u:object_r:hal_misyscore_default_exec:s0

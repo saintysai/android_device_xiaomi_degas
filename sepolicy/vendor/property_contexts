@@ -11,12 +11,10 @@ persist.vendor.dc_backlight.enable             u:object_r:vendor_displayfeature_
 persist.vendor.max.brightness                  u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.cabc.enable                          u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.display.all_modes_support_WCG.enable u:object_r:vendor_displayfeature_prop:s0
-ro.vendor.display.dolbyvision.support          u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.display.update_gray_by_temperature   u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.displayfeature.dump                  u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.histogram.enable                     u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.localhbm.enable                      u:object_r:vendor_displayfeature_prop:s0
-ro.vendor.mi_sf.hdr_enable_flatmode            u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.mtk.pq.aidl                          u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.mtk.pq.odm                           u:object_r:vendor_displayfeature_prop:s0
 ro.vendor.sre.enable                           u:object_r:vendor_displayfeature_prop:s0
@@ -24,8 +22,6 @@ vendor.display.panel.calibration.status        u:object_r:vendor_displayfeature_
 vendor.displayfeature.entry.enable             u:object_r:vendor_displayfeature_prop:s0
 
 # Fingerprint
-persist.vendor.fpc.                            u:object_r:vendor_fingerprint_prop:s0
-persist.vendor.goodix.                         u:object_r:vendor_fingerprint_prop:s0
 persist.vendor.sys.fp.                         u:object_r:vendor_fingerprint_prop:s0
 ro.hardware.fp.                                u:object_r:vendor_fingerprint_prop:s0
 
@@ -43,7 +39,6 @@ vendor.panel.                                  u:object_r:vendor_panel_prop:s0
 
 # Radio
 persist.vendor.mtk.vodata.                     u:object_r:vendor_mtk_radio_prop:s0
-ro.vendor.mtk_rild_read_imsi                   u:object_r:vendor_mtk_radio_prop:s0
 ro.vendor.mtk_sim_hot_swap_common_slot         u:object_r:vendor_mtk_radio_prop:s0
 ro.vendor.mtk_thin_md_telephony_support_mode   u:object_r:vendor_mtk_radio_prop:s0
 ro.vendor.mtk_world_phone_policy               u:object_r:vendor_mtk_radio_prop:s0

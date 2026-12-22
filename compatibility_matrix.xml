@@ -35,12 +35,4 @@
             <instance>default</instance>
         </interface>
     </hal>
-    <hal format="aidl" optional="true">
-        <name>vendor.mediatek.framework.mtksf_ext</name>
-        <version>2</version>
-        <interface>
-            <name>IMtkSF_ext</name>
-            <instance>default</instance>
-        </interface>
-    </hal>
 </compatibility-matrix>

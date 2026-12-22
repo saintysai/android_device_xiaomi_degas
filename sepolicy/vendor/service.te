@@ -4,9 +4,6 @@ type vendor_hal_camera_bgservice, protected_service, service_manager_type, hal_s
 # Display
 type vendor_hal_displayfeature_service, protected_service, service_manager_type, hal_service_type;
 
-# Mfido
-type hal_mfidoca_service, protected_service, service_manager_type, hal_service_type;
-
 # Mlipay
 type hal_mlipay_service, protected_service, service_manager_type, hal_service_type;
 
