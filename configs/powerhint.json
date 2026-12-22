@@ -838,32 +838,12 @@
     {
       "PowerHint": "DISPLAY_INACTIVE",
       "Type": "EndHint",
-      "Value": "APP_START"
-    },
-    {
-      "PowerHint": "DISPLAY_INACTIVE",
-      "Type": "EndHint",
       "Value": "CAMERA_LAUNCH"
     },
     {
       "PowerHint": "DISPLAY_INACTIVE",
       "Type": "EndHint",
       "Value": "CAMERA_SHOT"
-    },
-    {
-      "PowerHint": "DISPLAY_INACTIVE",
-      "Type": "EndHint",
-      "Value": "UI_ANIMATION"
-    },
-    {
-      "PowerHint": "DISPLAY_INACTIVE",
-      "Type": "EndHint",
-      "Value": "SYSTEM_UI"
-    },
-    {
-      "PowerHint": "DISPLAY_INACTIVE",
-      "Type": "EndHint",
-      "Value": "FLING"
     },
     {
       "PowerHint": "DISPLAY_INACTIVE",
@@ -911,32 +891,12 @@
     {
       "PowerHint": "DEVICE_IDLE",
       "Type": "EndHint",
-      "Value": "APP_START"
-    },
-    {
-      "PowerHint": "DEVICE_IDLE",
-      "Type": "EndHint",
       "Value": "CAMERA_LAUNCH"
     },
     {
       "PowerHint": "DEVICE_IDLE",
       "Type": "EndHint",
       "Value": "CAMERA_SHOT"
-    },
-    {
-      "PowerHint": "DEVICE_IDLE",
-      "Type": "EndHint",
-      "Value": "UI_ANIMATION"
-    },
-    {
-      "PowerHint": "DEVICE_IDLE",
-      "Type": "EndHint",
-      "Value": "SYSTEM_UI"
-    },
-    {
-      "PowerHint": "DEVICE_IDLE",
-      "Type": "EndHint",
-      "Value": "FLING"
     },
     {
       "PowerHint": "GAME_LOADING",
@@ -1002,216 +962,6 @@
       "Node": "Dex2oatCPUSet",
       "Duration": 0,
       "Value": "0,1,2,3"
-    },
-    {
-      "PowerHint": "APP_START",
-      "Node": "CPULittleClusterMinFreq",
-      "Duration": 0,
-      "Value": "1600000"
-    },
-    {
-      "PowerHint": "APP_START",
-      "Node": "CPUMidClusterMinFreq",
-      "Duration": 0,
-      "Value": "2400000"
-    },
-    {
-      "PowerHint": "APP_START",
-      "Node": "CPUBigClusterMinFreq",
-      "Duration": 0,
-      "Value": "2600000"
-    },
-    {
-      "PowerHint": "APP_START",
-      "Node": "MemFreq",
-      "Duration": 0,
-      "Value": "6400000000"
-    },
-    {
-      "PowerHint": "APP_START",
-      "Node": "UclampTAMin",
-      "Duration": 0,
-      "Value": "100"
-    },
-    {
-      "PowerHint": "APP_START",
-      "Node": "UclampFgMin",
-      "Duration": 0,
-      "Value": "60"
-    },
-    {
-      "PowerHint": "APP_START",
-      "Node": "GpuPwrLevel",
-      "Duration": 0,
-      "Value": "45"
-    },
-    {
-      "PowerHint": "APP_START",
-      "Node": "PMQoSCpuDmaLatency",
-      "Duration": 0,
-      "Value": "33"
-    },
-    {
-      "PowerHint": "UI_ANIMATION",
-      "Node": "CPULittleClusterMinFreq",
-      "Duration": 0,
-      "Value": "1000000"
-    },
-    {
-      "PowerHint": "UI_ANIMATION",
-      "Node": "CPUMidClusterMinFreq",
-      "Duration": 0,
-      "Value": "1400000"
-    },
-    {
-      "PowerHint": "UI_ANIMATION",
-      "Node": "CPUBigClusterMinFreq",
-      "Duration": 0,
-      "Value": "1400000"
-    },
-    {
-      "PowerHint": "UI_ANIMATION",
-      "Node": "UclampTAMin",
-      "Duration": 0,
-      "Value": "60"
-    },
-    {
-      "PowerHint": "UI_ANIMATION",
-      "Node": "GpuPwrLevel",
-      "Duration": 0,
-      "Value": "52"
-    },
-    {
-      "PowerHint": "SYSTEM_UI",
-      "Node": "CPULittleClusterMinFreq",
-      "Duration": 0,
-      "Value": "1200000"
-    },
-    {
-      "PowerHint": "SYSTEM_UI",
-      "Node": "CPUMidClusterMinFreq",
-      "Duration": 0,
-      "Value": "1800000"
-    },
-    {
-      "PowerHint": "SYSTEM_UI",
-      "Node": "CPUBigClusterMinFreq",
-      "Duration": 0,
-      "Value": "1400000"
-    },
-    {
-      "PowerHint": "SYSTEM_UI",
-      "Node": "MemFreq",
-      "Duration": 0,
-      "Value": "4100000000"
-    },
-    {
-      "PowerHint": "SYSTEM_UI",
-      "Node": "UclampTAMin",
-      "Duration": 0,
-      "Value": "60"
-    },
-    {
-      "PowerHint": "SYSTEM_UI",
-      "Node": "UclampFgMin",
-      "Duration": 0,
-      "Value": "40"
-    },
-    {
-      "PowerHint": "SYSTEM_UI",
-      "Node": "GpuPwrLevel",
-      "Duration": 0,
-      "Value": "48"
-    },
-    {
-      "PowerHint": "FLING",
-      "Node": "CPULittleClusterMinFreq",
-      "Duration": 0,
-      "Value": "1000000"
-    },
-    {
-      "PowerHint": "FLING",
-      "Node": "CPUMidClusterMinFreq",
-      "Duration": 0,
-      "Value": "1400000"
-    },
-    {
-      "PowerHint": "FLING",
-      "Node": "MemFreq",
-      "Duration": 0,
-      "Value": "3094000000"
-    },
-    {
-      "PowerHint": "FLING",
-      "Node": "UclampTAMin",
-      "Duration": 0,
-      "Value": "40"
-    },
-    {
-      "PowerHint": "FLING",
-      "Node": "GpuPwrLevel",
-      "Duration": 0,
-      "Value": "54"
-    },
-    {
-      "PowerHint": "CPU_BENCHMARK",
-      "Node": "CPULittleClusterMinFreq",
-      "Duration": 0,
-      "Value": "1800000"
-    },
-    {
-      "PowerHint": "CPU_BENCHMARK",
-      "Node": "CPUMidClusterMinFreq",
-      "Duration": 0,
-      "Value": "2850000"
-    },
-    {
-      "PowerHint": "CPU_BENCHMARK",
-      "Node": "CPUBigClusterMinFreq",
-      "Duration": 0,
-      "Value": "3050000"
-    },
-    {
-      "PowerHint": "CPU_BENCHMARK",
-      "Node": "MemFreq",
-      "Duration": 0,
-      "Value": "8533000000"
-    },
-    {
-      "PowerHint": "CPU_BENCHMARK",
-      "Node": "UclampTAMin",
-      "Duration": 0,
-      "Value": "100"
-    },
-    {
-      "PowerHint": "GPU_BENCHMARK",
-      "Node": "GpuPwrLevel",
-      "Duration": 0,
-      "Value": "0"
-    },
-    {
-      "PowerHint": "GPU_BENCHMARK",
-      "Node": "GpuDvfsTimerMargin",
-      "Duration": 0,
-      "Value": "50"
-    },
-    {
-      "PowerHint": "GPU_BENCHMARK",
-      "Node": "GpuDvfsLoadingStep",
-      "Duration": 0,
-      "Value": "15"
-    },
-    {
-      "PowerHint": "GPU_BENCHMARK",
-      "Node": "MemFreq",
-      "Duration": 0,
-      "Value": "8533000000"
-    },
-    {
-      "PowerHint": "GPU_BENCHMARK",
-      "Node": "UclampTAMin",
-      "Duration": 0,
-      "Value": "80"
     }
   ]
 }
