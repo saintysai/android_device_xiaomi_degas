@@ -394,8 +394,6 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/audio/audio_effects.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects.xml
 endif
 
-$(call inherit-product-if-exists, packages/apps/ViPER4AndroidFX/config.mk)
-
 # Dolby decoders
 DEGAS_DOLBY_VISION ?= true
 ifeq ($(wildcard vendor/xiaomi/degas-dolby/codec/codec.mk),)
