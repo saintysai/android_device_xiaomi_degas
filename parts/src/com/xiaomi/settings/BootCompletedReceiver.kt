@@ -28,17 +28,17 @@ class BootCompletedReceiver : BroadcastReceiver() {
     }
 
     private fun onBootCompleted(context: Context) {
-        ImsHealService.startService(context)
-        TouchGestureService.startService(context)
-        AodService.startService(context)
-        ThermalService.onBootCompleted(context)
+        context.startWorker<ImsHealService>()
+        context.startWorker<TouchGestureService>()
+        context.startWorker<AodService>()
+        context.startWorker<ThermalService>(ThermalService.ACTION_BOOT_COMPLETED_REASSERT)
     }
 
     private fun onLockedBootCompleted(context: Context) {
-        ColorService.startService(context)
-        AodService.startService(context)
-        ThermalService.startService(context)
-        TouchGestureService.startService(context)
+        context.startWorker<ColorService>()
+        context.startWorker<AodService>()
+        context.startWorker<ThermalService>()
+        context.startWorker<TouchGestureService>()
 
         runCatching {
             context.getSystemService(DisplayManager::class.java)?.overrideHdrTypes(

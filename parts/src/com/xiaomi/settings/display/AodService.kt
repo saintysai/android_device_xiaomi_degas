@@ -5,35 +5,23 @@
 
 package com.xiaomi.settings.display
 
-import android.app.Service
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.res.Resources
-import android.database.ContentObserver
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.biometrics.BiometricManager
-import android.hardware.display.DisplayManager
-import android.net.Uri
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.IBinder
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
+import com.xiaomi.settings.DisplayStateService
 import com.xiaomi.settings.display.AodBrightnessController.Mode
 import com.xiaomi.settings.touch.TouchFeatureWrapper
 import java.io.File
 
-class AodService : Service() {
-    private lateinit var workerThread: HandlerThread
-    private lateinit var workerHandler: Handler
-    private lateinit var displayManager: DisplayManager
+class AodService : DisplayStateService("AodService") {
     private var sensorManager: SensorManager? = null
     private var lightSensor: Sensor? = null
 
@@ -48,7 +36,7 @@ class AodService : Service() {
     private val applyBrightnessRunnable = Runnable { applyDozeBrightness() }
 
     private val stepHbmRunnable = Runnable {
-        if (wasDozing && isDozingState(getDisplayState()) && targetIsHbm()) {
+        if (wasDozing && Display.isDozeState(displayState) && targetIsHbm()) {
             write(DOZE_BRIGHTNESS_HBM)
         }
     }
@@ -73,49 +61,8 @@ class AodService : Service() {
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
 
-    private val displayListener =
-        object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) {}
-
-            override fun onDisplayRemoved(displayId: Int) {}
-
-            override fun onDisplayChanged(displayId: Int) {
-                if (displayId != Display.DEFAULT_DISPLAY) return
-                updateDisplayState()
-            }
-        }
-
-    private val configReceiver =
-        object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                val action = intent.action ?: return
-                workerHandler.post {
-                    when (action) {
-                        AodBrightnessController.ACTION_AOD_CONFIG_CHANGED -> {
-                            onAodModeChanged()
-                        }
-                        Intent.ACTION_USER_SWITCHED -> {
-                            updateFodState(getDisplayState())
-                        }
-                    }
-                }
-            }
-        }
-
-    private val screenOffUdfpsObserver by lazy {
-        object : ContentObserver(workerHandler) {
-            override fun onChange(selfChange: Boolean, uri: Uri?) {
-                updateFodState(getDisplayState())
-            }
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
-        if (DEBUG) Log.d(TAG, "onCreate")
-        workerThread = HandlerThread(TAG).apply { start() }
-        workerHandler = Handler(workerThread.looper)
-        displayManager = getSystemService(DisplayManager::class.java)
         sensorManager = getSystemService(SensorManager::class.java)
         lightSensor =
             sensorManager
@@ -123,57 +70,41 @@ class AodService : Service() {
                 ?.firstOrNull { !it.isWakeUpSensor }
                 ?: sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
 
-        val filter =
-            IntentFilter().apply {
-                addAction(AodBrightnessController.ACTION_AOD_CONFIG_CHANGED)
-                addAction(Intent.ACTION_USER_SWITCHED)
-            }
-        registerReceiver(configReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(SETTING_SCREEN_OFF_UDFPS_ENABLED),
-            false,
-            screenOffUdfpsObserver,
-            UserHandle.USER_ALL,
-        )
-        displayManager.registerDisplayListener(displayListener, workerHandler)
-        workerHandler.post { updateDisplayState() }
+        listenFor(AodBrightnessController.ACTION_AOD_CONFIG_CHANGED, Intent.ACTION_USER_SWITCHED)
+        observe(Settings.Secure.getUriFor(SETTING_SCREEN_OFF_UDFPS_ENABLED))
+        watchDisplayState()
+        workerHandler.post { onDisplayStateChanged() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        workerHandler.post { updateFodState(getDisplayState()) }
-        return START_STICKY
+        workerHandler.post { updateFodState(displayState) }
+        return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onDestroy() {
         synchronized(this) { destroyed = true }
-        runCatching { unregisterReceiver(configReceiver) }
-        runCatching { contentResolver.unregisterContentObserver(screenOffUdfpsObserver) }
-        runCatching { displayManager.unregisterDisplayListener(displayListener) }
         stopLightSensor()
-        workerHandler.removeCallbacksAndMessages(null)
-        workerHandler.post {
-            if (fodArmed) {
-                setFodDetectionEnabled(false)
-                fodArmed = false
-            }
-        }
-        workerThread.quitSafely()
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onWorkerStopping() {
+        if (fodArmed) setFodDetectionEnabled(false)
+    }
 
-    private fun getDisplayState(): Int =
-        displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.state ?: Display.STATE_UNKNOWN
+    override fun onAction(action: String) {
+        when (action) {
+            AodBrightnessController.ACTION_AOD_CONFIG_CHANGED -> onAodModeChanged()
+            Intent.ACTION_USER_SWITCHED -> updateFodState(displayState)
+        }
+    }
 
-    private fun isDozingState(state: Int): Boolean =
-        state == Display.STATE_DOZE || state == Display.STATE_DOZE_SUSPEND
+    override fun onSettingChanged() = updateFodState(displayState)
 
-    private fun updateDisplayState() {
-        val state = getDisplayState()
+    override fun onDisplayStateChanged() {
+        val state = displayState
         if (state == lastDisplayState) return
         lastDisplayState = state
-        val isDozing = isDozingState(state)
+        val isDozing = Display.isDozeState(state)
         if (DEBUG) Log.d(TAG, "display state=$state dozing=$isDozing")
 
         workerHandler.removeCallbacks(applyBrightnessRunnable)
@@ -223,7 +154,7 @@ class AodService : Service() {
 
     private fun shouldArmFod(state: Int): Boolean =
         when {
-            isDozingState(state) -> true
+            Display.isDozeState(state) -> true
             state == Display.STATE_OFF -> isScreenOffUdfpsEnabled()
             else -> false
         }
@@ -262,7 +193,6 @@ class AodService : Service() {
 
     private fun setFodDetectionEnabled(enabled: Boolean) {
         TouchFeatureWrapper.setModeValue(
-            TouchFeatureWrapper.TOUCH_ID_PRIMARY,
             TouchFeatureWrapper.MODE_TOUCH_FOD_ENABLE,
             if (enabled) 1 else 0,
         )
@@ -277,7 +207,7 @@ class AodService : Service() {
 
     private fun applyDozeBrightness() {
         workerHandler.removeCallbacks(stepHbmRunnable)
-        if (!wasDozing || !isDozingState(getDisplayState())) return
+        if (!wasDozing || !Display.isDozeState(displayState)) return
         val target = if (targetIsHbm()) DOZE_BRIGHTNESS_HBM else DOZE_BRIGHTNESS_LBM
         if (appliedBrightness == target) return
         write(DOZE_BRIGHTNESS_LBM)
@@ -330,9 +260,5 @@ class AodService : Service() {
         private const val AMBIENT_DEBOUNCE_MS = 1_000L
         private const val BRIGHT_AMBIENT_LUX = 1_500f
         private const val DIM_AMBIENT_LUX = 1_000f
-
-        fun startService(context: Context) {
-            context.startServiceAsUser(Intent(context, AodService::class.java), UserHandle.CURRENT)
-        }
     }
 }

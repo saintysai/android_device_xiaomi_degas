@@ -5,22 +5,8 @@
 
 package com.xiaomi.settings.thermal
 
-import android.os.Bundle
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity
-import com.android.settingslib.collapsingtoolbar.R
+import com.xiaomi.settings.SingleFragmentActivity
 
-class PerAppThermalActivity : CollapsingToolbarBaseActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) {
-            supportFragmentManager
-                .beginTransaction()
-                .replace(R.id.content_frame, PerAppThermalFragment(), TAG)
-                .commit()
-        }
-    }
-
-    companion object {
-        private const val TAG = "PerAppThermalActivity"
-    }
+class PerAppThermalActivity : SingleFragmentActivity() {
+    override fun createFragment() = PerAppThermalFragment()
 }

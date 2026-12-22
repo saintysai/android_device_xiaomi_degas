@@ -6,7 +6,6 @@
 package com.xiaomi.settings.telephony
 
 import android.app.Service
-import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
@@ -17,7 +16,6 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
-import android.os.UserHandle
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telephony.AccessNetworkConstants
@@ -606,12 +604,5 @@ class ImsHealService : Service() {
         private const val COOLDOWN_MS = 180_000L
         private const val MAX_ATTEMPTS = 3
         private const val DESTROY_RESTORE_WAIT_MS = 500L
-
-        fun startService(context: Context) {
-            context.startServiceAsUser(
-                Intent(context, ImsHealService::class.java),
-                UserHandle.CURRENT,
-            )
-        }
     }
 }

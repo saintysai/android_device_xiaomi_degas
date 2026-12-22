@@ -17,6 +17,7 @@ import android.util.Log
 import android.util.LruCache
 import com.xiaomi.settings.PartsPrefs
 import com.xiaomi.settings.R
+import com.xiaomi.settings.startWorker
 import java.io.File
 
 object ThermalController {
@@ -90,8 +91,6 @@ object ThermalController {
     }
 
     val DEFAULT_BASELINE_PROFILE: ThermalProfile = ThermalProfile.DEFAULT
-
-    fun warmSupported(): Boolean = isSupported()
 
     fun isSupported(): Boolean {
         if (supportedCached) return true
@@ -225,7 +224,7 @@ object ThermalController {
         notifyConfigChanged(context)
     }
 
-    fun resolveScenario(
+    private fun resolveScenario(
         context: Context,
         isCharging: Boolean,
         isScreenOn: Boolean,
@@ -258,7 +257,7 @@ object ThermalController {
         writeScenario(target, force)
     }
 
-    fun writeScenario(scenario: Int, force: Boolean = false): Boolean {
+    private fun writeScenario(scenario: Int, force: Boolean = false): Boolean {
         val node = File(SCONFIG_NODE)
         if (!node.exists()) {
             if (DEBUG) Log.d(TAG, "$SCONFIG_NODE not present, skipping")
@@ -288,7 +287,7 @@ object ThermalController {
     }
 
     private fun notifyConfigChanged(context: Context) {
-        ThermalService.startService(context)
+        context.startWorker<ThermalService>()
         context.sendBroadcast(Intent(ACTION_CONFIG_CHANGED).setPackage(context.packageName))
     }
 }

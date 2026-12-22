@@ -5,22 +5,8 @@
 
 package com.xiaomi.settings.touch
 
-import android.os.Bundle
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity
-import com.android.settingslib.collapsingtoolbar.R
+import com.xiaomi.settings.SingleFragmentActivity
 
-class TouchTuningActivity : CollapsingToolbarBaseActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) {
-            supportFragmentManager
-                .beginTransaction()
-                .replace(R.id.content_frame, TouchTuningFragment(), TAG)
-                .commit()
-        }
-    }
-
-    companion object {
-        private const val TAG = "TouchTuningActivity"
-    }
+class TouchTuningActivity : SingleFragmentActivity() {
+    override fun createFragment() = TouchTuningFragment()
 }

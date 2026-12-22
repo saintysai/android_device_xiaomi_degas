@@ -5,29 +5,22 @@
 
 package com.xiaomi.settings.touch
 
-import android.os.Binder
 import android.os.DeadObjectException
-import android.os.IBinder
-import android.os.Looper
 import android.os.Parcel
-import android.os.ServiceManager
 import android.util.Log
+import com.xiaomi.settings.VendorService
 
 object TouchFeatureWrapper {
     private const val TAG = "TouchFeatureWrapper"
-    private val DEBUG = Log.isLoggable(TAG, Log.DEBUG)
 
     private const val DESCRIPTOR = "vendor.xiaomi.hw.touchfeature.ITouchFeature"
-    private const val SERVICE = "$DESCRIPTOR/default"
+    private const val TOUCH_ID = 0
 
-    private const val TRANSACTION_GET_MODE_CUR_VALUE = 1
     private const val TRANSACTION_GET_MODE_DEF_VALUE = 2
     private const val TRANSACTION_GET_MODE_MAX_VALUE = 3
     private const val TRANSACTION_GET_MODE_MIN_VALUE = 4
     private const val TRANSACTION_MODE_RESET = 7
     private const val TRANSACTION_SET_MODE_VALUE = 9
-
-    const val TOUCH_ID_PRIMARY = 0
 
     const val MODE_TOUCH_GAME_MODE = 0
     const val MODE_TOUCH_UP_THRESHOLD = 2
@@ -39,73 +32,34 @@ object TouchFeatureWrapper {
     const val MODE_TOUCH_DOUBLETAP = 14
     const val MODE_TOUCH_GOODIX_REPORT_RATE = 202
 
-    @Volatile private var service: IBinder? = null
+    private val service = VendorService("$DESCRIPTOR/default")
 
-    @Synchronized
-    private fun clearIfSame(stale: IBinder) {
-        if (service === stale) {
-            service = null
-        }
-    }
+    fun setModeValueStatus(mode: Int, value: Int): Int? =
+        transact(TRANSACTION_SET_MODE_VALUE, mode, value)
 
-    @Synchronized
-    private fun getService(): IBinder? =
-        service
-            ?: runCatching {
-                val rawBinder =
-                    ServiceManager.checkService(SERVICE)
-                        ?: if (Looper.myLooper() != Looper.getMainLooper()) {
-                            ServiceManager.waitForDeclaredService(SERVICE)
-                        } else {
-                            null
-                        }
-                        ?: return@runCatching null
-                val binder = Binder.allowBlocking(rawBinder)
-                binder.linkToDeath(
-                    IBinder.DeathRecipient {
-                        if (DEBUG) Log.d(TAG, "serviceDied")
-                        clearIfSame(binder)
-                    },
-                    0,
-                )
-                binder
-            }
-                .onSuccess { service = it }
-                .onFailure { e -> Log.e(TAG, "getService failed!", e) }
-                .getOrNull()
-
-    fun setModeValueStatus(touchId: Int, mode: Int, value: Int): Int? =
-        transact(TRANSACTION_SET_MODE_VALUE, touchId, mode, value)
-
-    fun setModeValue(touchId: Int, mode: Int, value: Int): Boolean {
-        val rc = setModeValueStatus(touchId, mode, value)
+    fun setModeValue(mode: Int, value: Int): Boolean {
+        val rc = setModeValueStatus(mode, value)
         if (rc == null || rc < 0) {
-            Log.w(TAG, "setModeValue(id=$touchId, mode=$mode, val=$value) failed rc=$rc")
+            Log.w(TAG, "setModeValue(mode=$mode, val=$value) failed rc=$rc")
             return false
         }
         return true
     }
 
-    fun getModeCurValue(touchId: Int, mode: Int): Int? =
-        transact(TRANSACTION_GET_MODE_CUR_VALUE, touchId, mode)
+    fun getModeDefaultValue(mode: Int): Int? = transact(TRANSACTION_GET_MODE_DEF_VALUE, mode)
 
-    fun getModeDefaultValue(touchId: Int, mode: Int): Int? =
-        transact(TRANSACTION_GET_MODE_DEF_VALUE, touchId, mode)
+    fun getModeMaxValue(mode: Int): Int? = transact(TRANSACTION_GET_MODE_MAX_VALUE, mode)
 
-    fun getModeMaxValue(touchId: Int, mode: Int): Int? =
-        transact(TRANSACTION_GET_MODE_MAX_VALUE, touchId, mode)
+    fun getModeMinValue(mode: Int): Int? = transact(TRANSACTION_GET_MODE_MIN_VALUE, mode)
 
-    fun getModeMinValue(touchId: Int, mode: Int): Int? =
-        transact(TRANSACTION_GET_MODE_MIN_VALUE, touchId, mode)
-
-    fun modeReset(touchId: Int, mode: Int): Boolean {
+    fun modeReset(mode: Int): Boolean {
         if (mode == MODE_TOUCH_GAME_MODE) {
             Log.w(TAG, "Refusing modeReset on game mode 0")
             return false
         }
-        val rc = transact(TRANSACTION_MODE_RESET, touchId, mode)
+        val rc = transact(TRANSACTION_MODE_RESET, mode)
         if (rc == null || rc < 0) {
-            Log.w(TAG, "modeReset(id=$touchId, mode=$mode) failed rc=$rc")
+            Log.w(TAG, "modeReset(mode=$mode) failed rc=$rc")
             return false
         }
         return true
@@ -113,7 +67,7 @@ object TouchFeatureWrapper {
 
     private fun transact(code: Int, vararg args: Int): Int? {
         val binder =
-            getService()
+            service.get()
                 ?: run {
                     Log.e(TAG, "touchfeature service is null!")
                     return null
@@ -122,6 +76,7 @@ object TouchFeatureWrapper {
         val reply = Parcel.obtain()
         return try {
             data.writeInterfaceToken(DESCRIPTOR)
+            data.writeInt(TOUCH_ID)
             args.forEach { data.writeInt(it) }
             if (!binder.transact(code, data, reply, 0)) {
                 Log.e(TAG, "transact $code returned false")
@@ -131,7 +86,7 @@ object TouchFeatureWrapper {
             if (reply.dataAvail() >= 4) reply.readInt() else 0
         } catch (e: DeadObjectException) {
             Log.w(TAG, "touchfeature service died during transact $code", e)
-            clearIfSame(binder)
+            service.drop(binder)
             null
         } catch (e: Exception) {
             Log.e(TAG, "transact $code failed!", e)

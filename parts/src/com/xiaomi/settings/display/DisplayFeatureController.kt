@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.xiaomi.settings.PartsPrefs
+import com.xiaomi.settings.startWorker
 
 object DisplayFeatureController {
     private const val TAG = "DisplayFeatureController"
@@ -23,7 +24,7 @@ object DisplayFeatureController {
 
     fun setTrueToneEnabled(context: Context, enabled: Boolean) {
         PartsPrefs.main(context).edit().putBoolean(KEY_TRUE_TONE, enabled).apply()
-        ColorService.startService(context)
+        context.startWorker<ColorService>()
         context.sendBroadcast(Intent(ACTION_TRUE_TONE_CHANGED).setPackage(context.packageName))
     }
 

@@ -11,6 +11,7 @@ import android.content.Intent
 import android.service.quicksettings.TileService
 import android.util.Log
 import com.xiaomi.settings.PartsPrefs
+import com.xiaomi.settings.startWorker
 
 object TouchPollingController {
     private const val TAG = "TouchPollingController"
@@ -27,7 +28,7 @@ object TouchPollingController {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         PartsPrefs.main(context).edit().putBoolean(KEY_HIGH_TOUCH_POLLING, enabled).apply()
-        TouchGestureService.startService(context)
+        context.startWorker<TouchGestureService>()
         context.sendBroadcast(Intent(ACTION_POLLING_CHANGED).setPackage(context.packageName))
         runCatching {
             TileService.requestListeningState(
@@ -43,19 +44,11 @@ object TouchPollingController {
         if (DEBUG) Log.d(TAG, "apply highTouchPolling=$enabled")
 
         resolvedReportRateMode?.let { mode ->
-            return TouchFeatureWrapper.setModeValue(
-                TouchFeatureWrapper.TOUCH_ID_PRIMARY,
-                mode,
-                arg,
-            )
+            return TouchFeatureWrapper.setModeValue(mode, arg)
         }
 
         val rc9 =
-            TouchFeatureWrapper.setModeValueStatus(
-                TouchFeatureWrapper.TOUCH_ID_PRIMARY,
-                TouchFeatureWrapper.MODE_TOUCH_REPORT_RATE,
-                arg,
-            )
+            TouchFeatureWrapper.setModeValueStatus(TouchFeatureWrapper.MODE_TOUCH_REPORT_RATE, arg)
         if (rc9 != null && rc9 >= 0) {
             resolvedReportRateMode = TouchFeatureWrapper.MODE_TOUCH_REPORT_RATE
             return true
@@ -66,7 +59,6 @@ object TouchPollingController {
 
         val rc202 =
             TouchFeatureWrapper.setModeValueStatus(
-                TouchFeatureWrapper.TOUCH_ID_PRIMARY,
                 TouchFeatureWrapper.MODE_TOUCH_GOODIX_REPORT_RATE,
                 arg,
             )
