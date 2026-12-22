@@ -36,7 +36,7 @@
             android:title="@string/thermal_profile_title"
             android:entries="@array/thermal_profile_entries"
             android:entryValues="@array/thermal_profile_values"
-            android:defaultValue="0"
+            android:defaultValue="6"
             android:persistent="false" />
 
         <Preference
@@ -48,7 +48,7 @@
             android:key="smart_charging_thermal"
             android:title="@string/smart_charging_thermal_title"
             android:summary="@string/smart_charging_thermal_summary"
-            android:defaultValue="true"
+            android:defaultValue="false"
             android:persistent="false" />
     </PreferenceCategory>
 

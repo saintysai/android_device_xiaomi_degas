@@ -89,7 +89,7 @@ object ThermalController {
         }
     }
 
-    val DEFAULT_BASELINE_PROFILE: ThermalProfile = ThermalProfile.BALANCED
+    val DEFAULT_BASELINE_PROFILE: ThermalProfile = ThermalProfile.PERFORMANCE
 
     fun warmSupported(): Boolean = isSupported()
 
@@ -126,7 +126,7 @@ object ThermalController {
     }
 
     fun isSmartChargingThermalEnabled(context: Context): Boolean =
-        PartsPrefs.main(context).getBoolean(KEY_SMART_CHARGING_THERMAL, true)
+        PartsPrefs.main(context).getBoolean(KEY_SMART_CHARGING_THERMAL, false)
 
     fun setSmartChargingThermalEnabled(context: Context, enabled: Boolean) {
         PartsPrefs.main(context).edit().putBoolean(KEY_SMART_CHARGING_THERMAL, enabled).apply()
@@ -135,7 +135,7 @@ object ThermalController {
     }
 
     fun isPerAppEnabled(context: Context): Boolean =
-        PartsPrefs.main(context).getBoolean(KEY_PER_APP_ENABLED, true)
+        PartsPrefs.main(context).getBoolean(KEY_PER_APP_ENABLED, false)
 
     fun setPerAppEnabled(context: Context, enabled: Boolean) {
         PartsPrefs.main(context).edit().putBoolean(KEY_PER_APP_ENABLED, enabled).apply()
@@ -240,7 +240,7 @@ object ThermalController {
         }
         if (isPerAppEnabled(context) && !foregroundPackage.isNullOrEmpty()) {
             getAppProfile(context, foregroundPackage)?.let { return it.scenario }
-            if (selected == DEFAULT_BASELINE_PROFILE || selected == ThermalProfile.DEFAULT) {
+            if (selected != ThermalProfile.GAMING && selected != ThermalProfile.GAMING_HEAVY) {
                 getAutoProfile(context, foregroundPackage)?.let { return it.scenario }
             }
         }

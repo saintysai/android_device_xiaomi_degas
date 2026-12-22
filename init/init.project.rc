@@ -85,4 +85,4 @@ on boot && property:ro.product.device=degas
     setprop persist.vendor.accelerate.charge true
 
 on property:sys.boot_completed=1
-    write /sys/class/thermal/thermal_message/sconfig 0
+    write /sys/class/thermal/thermal_message/sconfig 6
